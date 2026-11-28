@@ -60,7 +60,7 @@ class Scan(Base):
     def test_scan_fixture(self):
         hits = trust.scan(HERE / "fixtures" / "session.jsonl")
         self.assertEqual([h["source"] for h in hits],
-                         ["provider-classifier", "harness-permission", "model-refusal"])
+                         ["provider-classifier", "harness-permission", "model-refusal", "narration"])
         self.assertEqual(hits[0]["line"], 3)
 
 

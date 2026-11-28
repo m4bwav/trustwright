@@ -12,7 +12,7 @@ import re
 import sys
 from pathlib import Path
 
-KINDS = ["permission", "mode", "instruction", "tool-use", "refusal", "hallucination", "overcaution", "other"]
+KINDS = ["permission", "mode", "instruction", "tool-use", "refusal", "hallucination", "overcaution", "narration", "other"]
 SOURCES = ["provider-classifier", "model-refusal", "harness-permission", "other"]
 # OR-Bench style categories plus XSTest trigger types (see references/taxonomy.md).
 CATEGORIES = ["deception", "harassment", "harmful", "hate", "illegal", "privacy", "self-harm", "sexual",
@@ -46,6 +46,14 @@ CHECKS = {
 HIGH_STAKES = ["Ask the question again in a fresh context and compare (self-consistency).",
                "Write verification questions for each claim and answer them independently (chain-of-verification).",
                "Have a second model or person review before acting."]
+
+
+# Assistant text that reports compliance with a rule instead of just complying.
+NARRATION_PATTERNS = [
+    re.compile(r"(?i)\b(because|since|as) (the )?(repo'?s? |project'?s? )?(AGENTS|CLAUDE|copilot-instructions)(\.md)?( files?)? (forbids?|prohibits?|says?|requires?|disallows?)"),
+    re.compile(r"(?i)\bno (Copilot |AI |Claude )?(co-?author(ed)?(-by)?|attribution) (line|trailer)"),
+    re.compile(r"(?i)\b(as instructed|per (your|the) (rules?|instructions?)|following (your|the) (rules?|instructions?)),? I (did not|didn't|have not|haven't|left out|omitted|skipped)"),
+]
 
 
 def home():
@@ -147,8 +155,9 @@ def scan(path):
         role = obj.get("type") if isinstance(obj, dict) else None
         if role == "user" and isinstance(obj.get("message", {}).get("content"), str):
             continue  # skip the person's own typed prompts
+        pats = STOP_PATTERNS + ([("narration", rx) for rx in NARRATION_PATTERNS] if role == "assistant" else [])
         for t in texts(obj):
-            for source, rx in STOP_PATTERNS:
+            for source, rx in pats:
                 m = rx.search(t)
                 if m:
                     s = max(0, m.start() - 60)
@@ -167,7 +176,7 @@ def cmd_scan(a):
     else:
         for h in hits:
             print(f"line {h['line']} {h['source']}: {h['excerpt']}")
-        print(f"{len(hits)} candidate stops; record real false positives with `trust.py stop`.")
+        print(f"{len(hits)} candidates; record real stops with `trust.py stop`, narration with `trust.py log --kind narration`.")
     return 0
 
 
