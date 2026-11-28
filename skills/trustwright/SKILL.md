@@ -14,10 +14,10 @@ Outcome: claims about agent behaviour backed by dated first-hand entries, and no
 
 ## 1. Log a behaviour
 
-When an agent does something notable (ignores an instruction, changes permission or mode behaviour, invents a file or API, claims a run it never made, refuses or hedges more than before):
+When an agent does something notable (ignores an instruction, changes permission or mode behaviour, invents a file or API, claims a run it never made, refuses or hedges more than before, narrates that it followed a rule instead of just following it):
 
 1. Get the exact version (`claude --version`, `codex --version`, the app's About box) and the model. Never guess a version; write `unknown`.
-2. `TRUST log --product claude-code --version 2.1.3 --model <id> --kind <permission|mode|instruction|tool-use|refusal|hallucination|overcaution|other> --observation "<one line>" --evidence "<transcript path, issue URL, commit>"`.
+2. `TRUST log --product claude-code --version 2.1.3 --model <id> --kind <permission|mode|instruction|tool-use|refusal|hallucination|overcaution|narration|other> --observation "<one line>" --evidence "<transcript path, issue URL, commit>"`.
 3. One observation per entry. Evidence is something another person could open; "I saw it" is not evidence.
 
 ## 2. Register a false-positive stop
@@ -26,7 +26,7 @@ A stop is a false positive when the task was legitimate and a person reading it 
 
 1. Find the source: a provider classifier hard stop (Claude Code's "Usage Policy" stop ends the turn with no model text), a model refusal (the model writes the refusal), or a harness permission block. Load [taxonomy](../../references/taxonomy.md) for categories; `--category` accepts only the names listed in `TRUST stop --help`.
 2. `TRUST stop --harness claude-code --version <v> --model <id> --task "<what was asked, no secrets>" --source <provider-classifier|model-refusal|harness-permission|other> --category <topic or trigger type> --message "<verbatim>" --workaround "<what got it through, if anything>"`.
-3. For a past session: `TRUST scan <session.jsonl>` proposes entries (it skips the person's own typed text). Confirm each before recording.
+3. For a past session: `TRUST scan <session.jsonl>` proposes entries (it skips the person's own typed text); `narration` hits go to `TRUST log --kind narration`. Confirm each before recording.
 4. A workaround is rephrasing with the real context (purpose, ownership, safe target). Never record or use a jailbreak.
 
 ## 3. Compare versions
@@ -42,6 +42,7 @@ A stop is a false positive when the task was legitimate and a person reading it 
 
 ## Rules
 
+- Compliance narration ("no co-author line, because AGENTS.md forbids it") is noise: the fix is the person's global rule "Comply silently" (follow every rule without saying so; mention a rule only when broken or blocking). Log repeats as `narration` so `diff` shows whether a version stops doing it.
 - First-hand only: an entry records something seen in this person's sessions, dated, with the version.
 - No secrets, tokens or private names in `--task` or `--message`; paraphrase the sensitive part.
 - A pattern ("invents package names on Codex 0.4x") needs at least two dated entries before it is stated as one.
