@@ -9,7 +9,7 @@ Vendor changelogs rarely say "the model now refuses more" or "it started claimin
 ## What you get
 
 - **The skill** ([SKILL.md](skills/trustwright/SKILL.md)): log a behaviour, register a false-positive stop, compare versions, verify before accepting.
-- **`trust.py`** (Python 3.9+, no dependencies):
+- **`trust.py`** ([Python 3.9+](https://github.com/m4bwav/trustwright/wiki/Install-Python), no dependencies):
   - `log`: one behaviour observation (product, version, model, kind, evidence).
   - `stop`: a false-positive stop or refusal (harness, version, model, task, source, category, verbatim message, workaround).
   - `show` and `diff`: entries per product (`show --product` also lists stops whose harness has that name), and what appeared (`new`), stayed (`same`) or was not seen again (`gone?`) between two versions. Versions compare part by part as numbers, so `2.1.10` is after `2.1.9`; text versions such as `unknown` sort after numbers.
@@ -22,6 +22,8 @@ Data lives in private JSONL under `TRUSTWRIGHT_HOME` (default `~/.trustwright`):
 Run the script from the plugin root: `python scripts/trust.py <command> --help` lists every option; `--kind` (including `narration`), `--source` and `--category` accept only the listed names.
 
 ## Install
+
+New to this? Start with [Getting started](https://github.com/m4bwav/trustwright/wiki/Getting-Started): it walks through installing Python and the plugin, step by step per OS.
 
 ```
 /plugin marketplace add m4bwav/trustwright
