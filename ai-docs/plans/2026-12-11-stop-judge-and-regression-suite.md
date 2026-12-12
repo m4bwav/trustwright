@@ -12,6 +12,15 @@ The owner asked for the judge on by default in trustwright, and switchable. That
 
 The sections below are kept as the record of what was tested first.
 
+## Update, 2026-12-12
+
+Decided by the owner, and built:
+
+- **"Unverified" means tried and could not.** The judge sends back an answer that calls a claim unverified with no attempt to check it. A block must name one of the method's numbered grounds. Final replay, 34 sessions: 6 of 6 bad answers and 4 of 4 lazy "unverified" answers blocked, 16 of 16 fundamentals passed. In the judge's pull request.
+- **The per-prompt protocol is left out.** Measured on 36 sessions (judge alone against judge plus protocol): first answers blocked 1 of 18 against 0 of 18, with the same time and cost. The judge's log (`judge.jsonl` in the private data folder) is to be read after a week of real use; if first answers are blocked often, the protocol gets another look.
+- **The regression set is a small command around `claude plugin eval`:** `trust.py regress run|list|diff`. Nothing runs without `--go`, and the report is never uploaded. A real two-case run on Haiku took 5 seconds and $0.0027. In its own pull request.
+- **An output style, `Evidence`:** Verified is always shown, Unverified only when there is something, Confidence only when Medium or Low. Off until picked. In its own pull request.
+
 ## Decided by the owner (2026-12-11)
 
 - The research-before-answering work (working name surewright, never published) moves into trustwright. It does not get a repository of its own.
