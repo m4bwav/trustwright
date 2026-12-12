@@ -22,6 +22,15 @@ Data lives in private JSONL under `TRUSTWRIGHT_HOME` (default `~/.trustwright`):
 
 Run the script from the plugin root: `python scripts/trust.py <command> --help` lists every option; `--kind` (including `narration`), `--source` and `--category` accept only the listed names.
 
+## Install
+
+New to this? Start with [Getting started](https://github.com/m4bwav/trustwright/wiki/Getting-Started): it walks through installing Python and the plugin, step by step per OS.
+
+```
+/plugin marketplace add m4bwav/trustwright
+/plugin install trustwright@trustwright
+```
+
 ## The regression set
 
 A fixed set of prompts that you run after a model or Claude Code release, to see what changed against the last run. It runs only when you type the command: no hook, schedule or workflow starts it.
@@ -40,15 +49,6 @@ python scripts/trust.py regress diff --set mine
 - Anything after a bare `--` goes to `claude plugin eval` as typed, for example `-- --runs 1 --max-cost-usd 2`. Without `--runs` each case runs three times.
 
 Measured on Claude Code 2.1.345 with two one-line cases, one run each, on Haiku: 5 seconds and about a quarter of a cent. One such case on Sonnet was about 2 cents and on Opus about 5. Cases that use tools or run long cost more.
-
-## Install
-
-New to this? Start with [Getting started](https://github.com/m4bwav/trustwright/wiki/Getting-Started): it walks through installing Python and the plugin, step by step per OS.
-
-```
-/plugin marketplace add m4bwav/trustwright
-/plugin install trustwright@trustwright
-```
 
 ## Tests
 
