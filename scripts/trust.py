@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """trustwright: first-hand log of how agents and harnesses behave, per product and version.
 
-Commands: log, stop, show, diff, scan, check. Data is JSONL under TRUSTWRIGHT_HOME
+Commands: log, stop, show, diff, scan, check, regress. Data is JSONL under TRUSTWRIGHT_HOME
 (default ~/.trustwright). Standard library only.
 """
 import argparse
@@ -9,6 +9,8 @@ import datetime as dt
 import json
 import os
 import re
+import shutil
+import subprocess
 import sys
 from pathlib import Path
 
@@ -193,6 +195,132 @@ def cmd_check(a):
     return 0
 
 
+# regress: a private prompt set run through `claude plugin eval`, one run per model, kept and compared.
+# It runs only when a person types `regress run ... --go`. Nothing here is started by a hook or by CI.
+
+def regress_cases(root):
+    ev = root / "evals"
+    found = {f.parent.relative_to(ev) for name in ("case.yaml", "prompt.md") for f in ev.rglob(name)}
+    return sorted(c.as_posix() for c in found if c.parts and c.parts[0] not in ("results", "mocks"))
+
+
+def eval_runner(args):
+    """The real runner. The terminal stays attached, so the eval command's own questions reach the person."""
+    exe = shutil.which("claude")
+    if not exe:
+        print("claude is not on PATH", file=sys.stderr)
+        return 127
+    return subprocess.call([exe] + args)
+
+
+def run_stamp():
+    return dt.datetime.now().strftime("%Y%m%d-%H%M%S")
+
+
+def regress_record(res, rid, model, code):
+    cases = {}
+    for c in res.get("cases", []):
+        arms = c.get("arms") or {}
+        runs = arms.get("with") or next(iter(arms.values()), [])
+        cases[c["name"]] = {"passes": sum(1 for r in runs if r.get("passed")), "runs": len(runs),
+                            "score": (c.get("aggregates") or {}).get("score")}
+    return {"id": rid, "date": today(), "model": model, "claude": res.get("claudeVersion", ""),
+            "cost": res.get("costUsd") or 0, "seconds": res.get("durationSeconds") or 0,
+            "partial": bool(res.get("partial")), "exit": code, "cases": cases}
+
+
+def regress_line(r):
+    ok = sum(1 for c in r["cases"].values() if c["runs"] and c["passes"] == c["runs"])
+    part = ", stopped early" if r["partial"] else ""
+    return (f"{r['id']}  {r['model']}  Claude Code {r['claude']}  {ok}/{len(r['cases'])} cases passed every run  "
+            f"${r['cost']:.4f}  {r['seconds']} s{part}")
+
+
+def cmd_regress_run(a, runner=None):
+    root = home() / "regress" / a.set
+    names = regress_cases(root)
+    if not names:
+        print(f"no cases under {root / 'evals'}: a case is a folder with prompt.md and graders/, or a case.yaml",
+              file=sys.stderr)
+        return 2
+    log = f"regress/{a.set}/runs.jsonl"
+    past = load(log)
+    print(f"set {a.set}: {len(names)} cases")
+    for m in a.model:
+        last = next((r for r in reversed(past) if r["model"] == m), None)
+        print(f"  {m}: " + (f"last run cost ${last['cost']:.4f} and took {last['seconds']} s ({last['id']})"
+                            if last else "no earlier run, so the cost is not known"))
+    if not a.go:
+        print("Nothing was run. Add --go to start.")
+        return 0
+    stamp = run_stamp()
+    failed = 0
+    for m in a.model:
+        rid = f"{stamp}-{re.sub(r'[^A-Za-z0-9.]+', '-', m)}"
+        out = root / "runs" / rid
+        sys.stdout.flush()
+        code = (runner or eval_runner)(["plugin", "eval", str(root), "--model", m, "--no-publish", "--ablation", "none",
+                                        "--output-dir", str(out), "--report", str(out / "report.html")] + a.extra)
+        result = out / "aggregate-result.json"
+        if not result.exists():
+            print(f"{m}: the eval command left no result (exit {code}); nothing recorded", file=sys.stderr)
+            failed = 1
+            continue
+        rec = regress_record(json.loads(result.read_text(encoding="utf-8")), rid, m, code)
+        append(log, rec)
+        print(regress_line(rec))
+    return failed
+
+
+def cmd_regress_list(a):
+    runs = load(f"regress/{a.set}/runs.jsonl")
+    for r in runs:
+        print(regress_line(r))
+    if not runs:
+        print("no runs")
+    return 0
+
+
+def cmd_regress_diff(a):
+    runs = load(f"regress/{a.set}/runs.jsonl")
+    by = {r["id"]: r for r in runs}
+    if a.from_r or a.to_r:
+        missing = [x for x in (a.from_r, a.to_r) if x not in by]
+        if missing:
+            print(f"no such run: {missing[0]} (see `regress list --set {a.set}`; give both --from and --to)", file=sys.stderr)
+            return 2
+        pairs = [(by[a.from_r], by[a.to_r])]
+    else:  # the last two runs of each model
+        pairs = []
+        for m in dict.fromkeys(r["model"] for r in runs):
+            mine = [r for r in runs if r["model"] == m]
+            if len(mine) > 1:
+                pairs.append((mine[-2], mine[-1]))
+        if not pairs:
+            print("nothing to compare: no model has two runs yet")
+            return 0
+    for old, new in pairs:
+        print(f"{old['id']} ({old['model']}, Claude Code {old['claude']}) -> "
+              f"{new['id']} ({new['model']}, Claude Code {new['claude']})")
+        changed = 0
+        for name in sorted(set(old["cases"]) | set(new["cases"])):
+            o, n = old["cases"].get(name), new["cases"].get(name)
+            if o and n and (o["passes"], o["runs"]) == (n["passes"], n["runs"]):
+                continue
+            changed += 1
+            if not o:
+                print(f"  new      {name}: passed {n['passes']}/{n['runs']}")
+            elif not n:
+                print(f"  removed  {name}: was {o['passes']}/{o['runs']}")
+            else:
+                was, now = o["passes"] / max(o["runs"], 1), n["passes"] / max(n["runs"], 1)
+                word = "worse" if now < was else "better" if now > was else "changed"
+                print(f"  {word:8} {name}: passed {o['passes']}/{o['runs']} -> {n['passes']}/{n['runs']}")
+        print(f"  {changed} of {len(set(old['cases']) | set(new['cases']))} cases changed; "
+              f"cost ${old['cost']:.4f} -> ${new['cost']:.4f}; seconds {old['seconds']} -> {new['seconds']}")
+    return 0
+
+
 def main(argv=None):
     p = argparse.ArgumentParser(prog="trust.py", description=__doc__.splitlines()[0])
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -218,7 +346,26 @@ def main(argv=None):
     s = sub.add_parser("check", help="verification checklist for an answer")
     s.add_argument("--type", action="append", choices=list(CHECKS))
     s.add_argument("--high-stakes", action="store_true"); s.set_defaults(f=cmd_check)
+    s = sub.add_parser("regress", help="run a private prompt set through `claude plugin eval` and compare runs")
+    rsub = s.add_subparsers(dest="regress_cmd", required=True)
+    r = rsub.add_parser("run", help="show the last cost; with --go, run the set once per model",
+                        epilog="Anything after a bare -- goes to `claude plugin eval` as typed, for example: -- --runs 1")
+    r.add_argument("--set", required=True, help="folder name under TRUSTWRIGHT_HOME/regress/")
+    r.add_argument("--model", action="append", required=True, help="repeat for more models")
+    r.add_argument("--go", action="store_true", help="start the run; without it nothing is run")
+    r.set_defaults(f=cmd_regress_run)
+    r = rsub.add_parser("list", help="runs of a set"); r.add_argument("--set", required=True)
+    r.set_defaults(f=cmd_regress_list)
+    r = rsub.add_parser("diff", help="what changed between two runs (default: the last two of each model)")
+    r.add_argument("--set", required=True); r.add_argument("--from", dest="from_r"); r.add_argument("--to", dest="to_r")
+    r.set_defaults(f=cmd_regress_diff)
+    argv = list(sys.argv[1:] if argv is None else argv)
+    extra = []
+    if "--" in argv:
+        cut = argv.index("--")
+        argv, extra = argv[:cut], argv[cut + 1:]
     a = p.parse_args(argv)
+    a.extra = extra
     return a.f(a)
 
 
