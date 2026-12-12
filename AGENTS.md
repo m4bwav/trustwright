@@ -5,7 +5,7 @@ Rules for any AI agent working in this repository. `CLAUDE.md` imports this file
 ## Rules
 
 - Python 3.9+, standard library only. Tests: `python -m pytest`.
-- A release bumps `.claude-plugin/plugin.json` and CHANGELOG together.
+- A pull request never edits the version or the top of CHANGELOG.md. It adds one file, `changes/<branch>.md`: `bump: patch|minor|major`, a blank line, then its entry. The `version` workflow does the rest on merge; see [changes/README.md](changes/README.md). `python scripts/bump.py` checks it.
 - Plain short sentences, relative links. No AI attribution anywhere.
 - Never commit local absolute paths, host names, IPs or people's names; private notes go to the maintainer's everlast sidecar.
 
