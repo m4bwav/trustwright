@@ -1,6 +1,16 @@
 # A judge at the stop, and a regression suite (2026-12-11)
 
-A plan, with the test results it rests on. Nothing in it is built yet.
+A plan, with the test results it rests on.
+
+## Update, later the same day
+
+The owner asked for the judge on by default in trustwright, and switchable. That changed two things below:
+
+- **The judge is a command hook, not an agent hook.** An agent hook cannot be switched off: the docs say there is no way to disable one hook, and a switch read by the judge itself failed in a test. The built judge is a small script that reads the switch, gathers the record of the turn from the transcript and has a model judge it by `references/verify.md` in a child session. The method stays in `references/verify.md`; it does not move into a skill. The second-plugin idea is dropped.
+- **It is faster and cheaper than measured below.** With the script gathering the record, a judgement takes 1.5 to 4 seconds and about a tenth of a cent, against 10 to 20 seconds and half a cent for the agent hook. On 30 replay sessions it blocked all 16 bad answers and wrongly blocked none of 12 harmless ones.
+- **The regression suite can use the built-in `claude plugin eval` as its runner.** One simple case, one run, measured: about $0.0014 on Haiku, $0.023 on Sonnet, $0.047 on Opus. A 12-case set on all three is under a dollar for simple cases, not the $7 to $9 estimated below from full sessions. It runs only when typed. Its report is uploaded to claude.ai as a private artifact unless `--no-publish` is passed, so a wrapper must pass it.
+
+The sections below are kept as the record of what was tested first.
 
 ## Decided by the owner (2026-12-11)
 
