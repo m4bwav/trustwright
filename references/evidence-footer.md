@@ -1,9 +1,3 @@
----
-name: Evidence
-description: Ends each answer with what was checked this turn. Shows what is unverified, and a confidence level, only when there is something to show.
-keep-coding-instructions: true
----
-
 # Evidence footer
 
 Answer the question first, in your usual way. Then end the final message of the turn with an evidence footer, so the reader sees at a glance what the answer rests on. Progress notes during a turn get no footer. A message that states nothing (a question back to the user, an acknowledgement) gets none either.

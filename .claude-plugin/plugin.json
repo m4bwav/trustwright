@@ -4,5 +4,25 @@
   "description": "How AI agents and harnesses actually behave, product to product and version to version: a first-hand behaviour log per product and version, a false-positive stop register (task, date, model, harness, stop source), hallucination and overcaution patterns tied to versions, and verification checklists that catch a wrong answer before it is accepted.",
   "author": { "name": "Mark Rogers" },
   "license": "MIT",
-  "repository": "https://github.com/m4bwav/trustwright"
+  "repository": "https://github.com/m4bwav/trustwright",
+  "userConfig": {
+    "judge": {
+      "type": "boolean",
+      "title": "Judge every answer",
+      "description": "Before an answer is accepted, a small model checks it against the turn's tool log and sends it back once if it states something unchecked as fact. Adds a few seconds and a fraction of a cent per answer.",
+      "default": true
+    },
+    "footer": {
+      "type": "boolean",
+      "title": "Evidence footer",
+      "description": "Each answer ends with what was verified this turn. Unverified is shown only when there is something, and Confidence only when it is Medium or Low.",
+      "default": true
+    },
+    "footer_every_message": {
+      "type": "boolean",
+      "title": "Footer on every message",
+      "description": "Also put the Verified line on a message that states nothing, such as a question back to you. Off: those messages have no footer.",
+      "default": false
+    }
+  }
 }
