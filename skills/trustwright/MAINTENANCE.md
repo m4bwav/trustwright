@@ -1,6 +1,6 @@
 # Maintenance: trustwright
 
-This unit is evergreen. It follows the Evergreen Protocol that lives in the one installed evergreen plugin, not a copy kept here, so this file does not change when the protocol does. Files: [SKILL.md](SKILL.md) (the working document), [RESEARCH.md](RESEARCH.md), [CHANGELOG.md](CHANGELOG.md), [LEARNINGS.md](LEARNINGS.md), [TESTS.md](TESTS.md) with `evals/evals.json` (skills: the cases that prove it and the runs), `evergreen.json` (state; its `protocol` is the word `plugin`).
+This unit is evergreen. It follows the Evergreen Protocol that lives in the one installed evergreen plugin, not a copy kept here, so this file does not change when the protocol does. Files: [SKILL.md](SKILL.md) (the working document), [RESEARCH.md](RESEARCH.md), [CHANGELOG.md](../../CHANGELOG.md) (the repository's one changelog: a change is logged in a change file, never by editing it), [LEARNINGS.md](LEARNINGS.md), [TESTS.md](TESTS.md) with `evals/evals.json` (skills: the cases that prove it and the runs), `evergreen.json` (state; its `protocol` is the word `plugin`).
 
 ## Finding the plugin
 

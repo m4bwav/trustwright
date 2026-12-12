@@ -41,6 +41,12 @@ class Bump(unittest.TestCase):
         problems = bump.check(self.root)[0]
         self.assertIn("changes/<branch>.md", problems[0])
 
+    def test_a_second_changelog_under_skills_is_refused(self):
+        extra = self.root / "skills" / "trustwright" / "CHANGELOG.md"
+        extra.parent.mkdir(parents=True)
+        extra.write_text("- C-1 appended by hand\n", encoding="utf-8")
+        self.assertIn("skills/trustwright/CHANGELOG.md: there is one changelog", bump.check(self.root)[0][0])
+
     def test_a_malformed_change_file_is_refused(self):
         self.change("bad.md", "minor\n\n- No bump line.\n")
         self.assertIn("changes/bad.md", bump.check(self.root)[0][0])

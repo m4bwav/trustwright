@@ -115,6 +115,9 @@ def check(root=ROOT):
     elif written:
         problems.append('CHANGELOG.md has text under "## Unreleased": move it to changes/<branch>.md '
                         "(bump line, blank line, the entry), see changes/README.md")
+    for extra in sorted((root / "skills").glob("*/CHANGELOG.md")):
+        problems.append(f"{extra.relative_to(root).as_posix()}: there is one changelog, CHANGELOG.md; "
+                        "log the change in changes/<branch>.md and delete this file")
     return problems, next(iter(seen.values()))
 
 
