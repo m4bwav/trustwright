@@ -1,5 +1,7 @@
 # Changelog
 
+## Unreleased
+
 ## 0.1.2 (2026-11-28)
 - New behaviour kind `narration`: the agent reports that it followed a rule ("no co-author line, because AGENTS.md forbids it") instead of just following it.
 - `scan` flags narration in assistant text. The skill points to a one-line global "Comply silently" rule as the fix.
