@@ -75,28 +75,41 @@ class Judge(unittest.TestCase):
         self.assertIn("[cut]", text)
         self.assertLess(len(text), 3500)
 
+    def test_a_long_tool_result_keeps_its_start_and_its_end(self):
+        result = "start of the report " + "x" * 3000 + " conclusion: the fetch was refused"
+        rows = [line("user", "Look it up."),
+                line("assistant", [{"type": "tool_use", "id": "t1", "name": "Agent", "input": {"prompt": "fetch"}}]),
+                line("user", [{"type": "tool_result", "tool_use_id": "t1", "content": result}])]
+        self.path.write_bytes(("\n".join(rows) + "\n").encode("utf-8"))
+        text, _ = judge.record(str(self.path), "I could not check.")
+        self.assertIn("start of the report", text)
+        self.assertIn("conclusion: the fetch was refused", text)
+        self.assertLess(len(text), 1600)
+
     def test_a_verdict_is_read_from_the_reply_and_anything_else_is_none(self):
         self.assertEqual(judge.verdict('{"ok": true}'), {"ok": True})
-        self.assertEqual(judge.verdict('Here: {"ok": false, "reason": "unchecked"} done')["reason"], "unchecked")
-        for bad in ("no json", '{"ok": "yes"}', "[1, 2]", "{broken"):
+        self.assertEqual(judge.verdict('Here: {"ok": false, "ground": 1, "reason": "unchecked"} done')["reason"], "unchecked")
+        for bad in ("no json", '{"ok": "yes"}', "[1, 2]", "{broken", '{"ok": false, "reason": "no ground named"}'):
             self.assertIsNone(judge.verdict(bad))
 
     def test_a_block_is_printed_with_the_reason_and_logged_with_its_cost(self):
-        out = json.loads(judge.run(self.data, self.env, self.reply('{"ok": false, "reason": "License stated, never checked."}')))
+        out = json.loads(judge.run(self.data, self.env, self.reply('{"ok": false, "ground": 1, "reason": "License stated, never checked."}')))
         self.assertEqual(out["decision"], "block")
         self.assertIn("License stated, never checked.", out["reason"])
         self.assertIn("<method>", self.asked[0])
         self.assertIn("Judging a final answer at the stop", self.asked[0])
+        self.assertIn("Unverified means tried and could not", self.asked[0])
+        self.assertIn("Look it up.", out["reason"])
         self.assertIn("Final answer: It is CC0.", self.asked[0])
         row = self.logged()[0]
-        self.assertEqual((row["session"], row["ok"], row["calls"], row["cost"]), ("s1", False, 1, 0.001))
+        self.assertEqual((row["session"], row["ok"], row["ground"], row["calls"], row["cost"]), ("s1", False, 1, 1, 0.001))
 
     def test_a_pass_prints_nothing(self):
         self.assertEqual(judge.run(self.data, self.env, self.reply('{"ok": true}')), "")
         self.assertTrue(self.logged()[0]["ok"])
 
     def test_switched_off_or_inside_the_judge_or_after_a_block_no_model_is_asked(self):
-        ask = self.reply('{"ok": false, "reason": "x"}')
+        ask = self.reply('{"ok": false, "ground": 2, "reason": "x"}')
         self.assertEqual(judge.run(self.data, dict(self.env, TRUSTWRIGHT_JUDGE="off"), ask), "")
         self.assertEqual(judge.run(self.data, dict(self.env, TRUSTWRIGHT_JUDGE_CHILD="1"), ask), "")
         self.assertEqual(judge.run(dict(self.data, stop_hook_active=True), self.env, ask), "")

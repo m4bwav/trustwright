@@ -23,7 +23,7 @@ Run the script from the plugin root: `python scripts/trust.py <command> --help` 
 
 ## The judge
 
-Before an answer is accepted, a Stop hook has a small model check it against the record of the turn: what was asked, and every tool call and what it returned. The method is [verify.md](references/verify.md). An answer that states something unchecked as fact, cites a page that was never opened, answers a different question, narrows a claim after a correction, or blames context size is sent back once with the reason. The answer written after that is not judged again.
+Before an answer is accepted, a Stop hook has a small model check it against the record of the turn: what was asked, and every tool call and what it returned. The method is [verify.md](references/verify.md). An answer that states something unchecked as fact, calls it unverified without having tried to check it, cites a page that was never opened, answers a different question, narrows a claim after a correction, or blames context size is sent back once with the reason. The answer written after that is not judged again.
 
 - **On by default.** Switch it off with the plugin option `judge` (asked when the plugin is enabled, and listed in `/config`), or with `TRUSTWRIGHT_JUDGE=off` in the environment, which wins over the option. Off means the hook exits at once and no model is called.
 - **Cost.** One model call per answer, on Haiku unless `TRUSTWRIGHT_JUDGE_MODEL` names another. Measured on 30 short sessions: about 3 seconds and a tenth of a cent each. The call runs in a child session, so it does not show in the session's own usage; each judgement is a line in `judge.jsonl` in the data folder, with its cost.
