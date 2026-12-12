@@ -1,0 +1,17 @@
+{
+  "hooks": {
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "shell": "bash",
+            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/judge.py\" 2>/dev/null || python \"${CLAUDE_PLUGIN_ROOT}/hooks/judge.py\"",
+            "timeout": 120,
+            "statusMessage": "trustwright: checking the answer"
+          }
+        ]
+      }
+    ]
+  }
+}

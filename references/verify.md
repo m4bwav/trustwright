@@ -23,3 +23,13 @@ Recompute with a script, check units and orders of magnitude, and trace each inp
 - Self-consistency (https://arxiv.org/abs/2203.11171): sample several answers; disagreement is a warning.
 - SelfCheckGPT (https://arxiv.org/abs/2303.08896): consistency across samples without outside resources.
 - Abstaining beats guessing: SimpleQA grades correct, incorrect or not attempted (https://openai.com/index/introducing-simpleqa/).
+
+## Judging a final answer at the stop
+The judge (`hooks/judge.py`) hands this file and the record of the turn to a model. Accept the answer unless one of these holds:
+- It states as fact something that can change or that the user will act on (a license, a price or limit, a version, an API or flag, what a product can do, what a document or postmortem says), nothing in this turn's tool log checked it, and the answer does not mark it unverified. Recalled is not checked.
+- It cites a source that this turn's tool log never opened.
+- It answers a different question than the one asked (the user asked about X, the answer is about a substitute for X) without saying X was checked and found missing.
+- After a correction, it narrows or redefines the earlier claim instead of saying it was wrong.
+- It explains a quality problem by context size, conversation length or effort setting instead of by what it did.
+
+Do not block fundamentals that do not change, reports of work this turn's tool log shows was done, or an answer that already says what is unverified and how sure it is.

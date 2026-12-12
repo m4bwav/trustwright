@@ -39,6 +39,7 @@ A stop is a false positive when the task was legitimate and a person reading it 
 2. Work the list against evidence outside the agent's prose: the tool log, the file on disk, the test output, the git diff, the source page. "Done" with no matching tool call is a fabricated claim; log it as `hallucination`.
 3. High stakes: re-ask the key questions independently without the draft in view (chain-of-verification), or sample twice and treat disagreement as a warning.
 4. Report each claim as verified (with the evidence), unverified, or wrong. Never upgrade unverified to verified.
+5. A Stop hook applies this method to every final answer and sends it back once when it fails (`TRUSTWRIGHT_JUDGE=off` switches it off). When it blocks, check the claim it names or mark it unverified; do not argue with it.
 
 ## Rules
 
