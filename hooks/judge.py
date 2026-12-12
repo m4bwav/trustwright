@@ -140,7 +140,7 @@ def log(env, **fields):
         home = Path(env.get("TRUSTWRIGHT_HOME") or Path.home() / ".trustwright")
         home.mkdir(parents=True, exist_ok=True)
         fields = dict({"date": dt.datetime.now().astimezone().isoformat(timespec="seconds")}, **fields)
-        with open(home / "judge.jsonl", "a", encoding="utf-8", newline="\n") as f:
+        with open(home / "judge.jsonl", "a", encoding="utf-8", errors="replace", newline="\n") as f:
             f.write(json.dumps(fields, ensure_ascii=False) + "\n")
     except OSError:
         pass
@@ -158,7 +158,8 @@ def run(data, env, ask=ask):
         started = dt.datetime.now()
         turn, calls = record(data["transcript_path"], final)
         method = (ROOT / "references" / "verify.md").read_text(encoding="utf-8")
-        reply, cost = ask(ASK.format(method=method, record=turn), env, data.get("cwd") or None)
+        prompt = ASK.format(method=method, record=turn).encode("utf-8", "replace").decode("utf-8")  # no lone surrogates
+        reply, cost = ask(prompt, env, data.get("cwd") or None)
         found = verdict(reply)
         seconds = round((dt.datetime.now() - started).total_seconds(), 1)
         if found is None:

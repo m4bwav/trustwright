@@ -127,6 +127,14 @@ class Judge(unittest.TestCase):
         self.assertEqual(len(errors), 3)
         self.assertIn("not on PATH", errors[0])
 
+    def test_half_a_character_in_the_transcript_does_not_stop_the_judge(self):
+        # Seen in a replay: a lone surrogate in the transcript made the prompt impossible to encode.
+        self.path.write_bytes((line("user", "Is it free?") + "\n").replace("Is it free?", "Is it free? \\ud83d").encode("utf-8"))
+        out = judge.run(dict(self.data, last_assistant_message="Yes \ud83d"), self.env, self.reply('{"ok": false, "ground": 1, "reason": "unchecked \ud83d"}'))
+        self.assertEqual(json.loads(out)["decision"], "block")
+        self.asked[0].encode("utf-8")
+        self.assertFalse(self.logged()[0]["ok"])
+
     def test_the_plugin_wires_the_hook_and_the_option(self):
         hooks = json.loads((REPO / "hooks" / "hooks.json").read_text(encoding="utf-8"))["hooks"]
         stop = hooks["Stop"][0]["hooks"][0]
