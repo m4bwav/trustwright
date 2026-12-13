@@ -5,7 +5,7 @@
   "main": "SKILL.md",
   "files": {
     "research": "RESEARCH.md",
-    "changelog": "CHANGELOG.md",
+    "changelog": "../../CHANGELOG.md",
     "learnings": "LEARNINGS.md",
     "tests": "TESTS.md"
   },
