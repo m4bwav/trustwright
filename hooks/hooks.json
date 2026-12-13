@@ -12,6 +12,18 @@
           }
         ]
       }
+    ],
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "shell": "bash",
+            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/footer.py\" 2>/dev/null || python \"${CLAUDE_PLUGIN_ROOT}/hooks/footer.py\"",
+            "timeout": 20
+          }
+        ]
+      }
     ]
   }
 }

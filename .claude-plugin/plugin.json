@@ -11,6 +11,18 @@
       "title": "Judge every answer",
       "description": "Before an answer is accepted, a small model checks it against the turn's tool log and sends it back once if it states something unchecked as fact. Adds a few seconds and a fraction of a cent per answer.",
       "default": true
+    },
+    "footer": {
+      "type": "boolean",
+      "title": "Evidence footer",
+      "description": "Each answer ends with what was verified this turn. Unverified is shown only when there is something, and Confidence only when it is Medium or Low.",
+      "default": true
+    },
+    "footer_every_message": {
+      "type": "boolean",
+      "title": "Footer on every message",
+      "description": "Also put the Verified line on a message that states nothing, such as a question back to you. Off: those messages have no footer.",
+      "default": false
     }
   }
 }
