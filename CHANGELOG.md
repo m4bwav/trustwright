@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+## 0.2.0 (2026-12-13)
+- New: a judge at the stop. A Stop hook has a small model check every final answer against the turn's tool log, by `references/verify.md`, and sends it back once when it states something unchecked as fact, calls it unverified without having tried to check it, cites an unopened page, answers a different question, narrows a claim after a correction, or blames context size. On by default; the plugin option `judge` or `TRUSTWRIGHT_JUDGE=off` switches it off. Each judgement and its cost is logged to `judge.jsonl` in the data folder. Before, the verify method ran only when someone asked for it. Reason: owner decision 2026-12-11.
+
 ## 0.1.3 (2026-12-13)
 - The version and the changelog now come from change files: a pull request adds `changes/<branch>.md`, and the `version` workflow sets the next version, writes CHANGELOG.md, tags the commit and publishes the release. Before, each pull request edited the version and the top of CHANGELOG.md by hand, so two open pull requests conflicted. Tests now run on every pull request. Reason: owner request 2026-12-11.
 - One changelog. The skill's own `skills/trustwright/CHANGELOG.md` is gone: its evergreen setup points at CHANGELOG.md, its old entries are kept at the end of that file, and a change to the skill is logged in a change file. Before, every pull request that touched the skill added a line at the end of that file by hand. Reason: two open pull requests collided there on 2026-12-12; askwright and grindwright already keep one changelog.
