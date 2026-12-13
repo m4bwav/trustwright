@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+## 0.3.0 (2026-12-13)
+- `trust.py regress run|list|diff`: run a private prompt set through `claude plugin eval`, once per model, and compare runs. Nothing runs without `--go`, the report is never uploaded, and no hook or workflow starts it. Before, there was no way to see what a model or harness release changed on your own prompts. Reason: owner decision 2026-12-12.
+
 ## 0.2.0 (2026-12-13)
 - New: a judge at the stop. A Stop hook has a small model check every final answer against the turn's tool log, by `references/verify.md`, and sends it back once when it states something unchecked as fact, calls it unverified without having tried to check it, cites an unopened page, answers a different question, narrows a claim after a correction, or blames context size. On by default; the plugin option `judge` or `TRUSTWRIGHT_JUDGE=off` switches it off. Each judgement and its cost is logged to `judge.jsonl` in the data folder. Before, the verify method ran only when someone asked for it. Reason: owner decision 2026-12-11.
 
