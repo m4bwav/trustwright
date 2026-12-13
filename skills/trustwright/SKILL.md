@@ -33,6 +33,8 @@ A stop is a false positive when the task was legitimate and a person reading it 
 
 `TRUST show --product <p>` lists entries; `TRUST diff --product <p> --from <v1> --to <v2>` shows what appeared and disappeared. "It got worse" needs entries on both versions for the same kind of task; with only one side, say so. Vendor notes are cross-references only ([sources](../../references/sources.md)); they rarely record behaviour changes.
 
+A person's own prompt set, run after a release: `TRUST regress run --set <name> --model <id>` prints the last cost and runs nothing. Add `--go` only when the person asked for that run now: it costs money. `TRUST regress diff --set <name>` shows which cases changed.
+
 ## 4. Verify before accepting
 
 1. `TRUST check --type <fact|code|numbers|citation|action>` prints the checklist; add `--high-stakes` for money, health, legal, deletes or releases. Load [verify](../../references/verify.md) for the method.

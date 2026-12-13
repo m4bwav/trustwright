@@ -1,4 +1,5 @@
 import io
+import json
 import os
 import sys
 import tempfile
@@ -96,6 +97,99 @@ class Regressions(Base):
         self.assertIn("(same) kept habit", out)
         self.assertIn("(gone?) old habit", out)
         self.assertNotIn("(gone?) kept habit", out)
+
+
+class Regress(Base):
+    """No test here calls a model: the eval command is replaced by a fake that writes a result file."""
+
+    def setUp(self):
+        super().setUp()
+        self.root = Path(self.tmp.name) / "regress" / "demo"
+        for case in ("mutex", "nested/slice"):
+            (self.root / "evals" / case / "graders").mkdir(parents=True)
+            (self.root / "evals" / case / "prompt.md").write_text("A question.", encoding="utf-8")
+        (self.root / "evals" / "results" / "old").mkdir(parents=True)  # the eval command's own folder is not a case
+        (self.root / "evals" / "results" / "old" / "prompt.md").write_text("x", encoding="utf-8")
+        self.calls = []
+        self.passes = {"mutex": [True, True], "nested/slice": [True, True]}
+        self.real = (trust.eval_runner, trust.run_stamp)
+        trust.eval_runner = self.fake
+
+    def tearDown(self):
+        trust.eval_runner, trust.run_stamp = self.real
+        super().tearDown()
+
+    def fake(self, args):
+        self.calls.append(args)
+        out = Path(args[args.index("--output-dir") + 1])
+        out.mkdir(parents=True)
+        cases = [{"name": n, "aggregates": {"score": sum(p) / len(p)},
+                  "arms": {"with": [{"passed": ok, "costUsd": 0.001} for ok in p]}} for n, p in self.passes.items()]
+        (out / "aggregate-result.json").write_text(json.dumps(
+            {"claudeVersion": "9.9.9", "costUsd": 0.004, "durationSeconds": 7, "partial": False, "cases": cases}),
+            encoding="utf-8")
+        return 1 if not all(all(p) for p in self.passes.values()) else 0
+
+    def test_without_go_nothing_runs(self):
+        code, out = run("regress", "run", "--set", "demo", "--model", "haiku")
+        self.assertEqual((code, self.calls), (0, []))
+        self.assertIn("2 cases", out)
+        self.assertIn("cost is not known", out)
+        self.assertIn("Nothing was run", out)
+
+    def test_go_runs_each_model_without_upload_and_keeps_the_result(self):
+        code, out = run("regress", "run", "--set", "demo", "--model", "haiku", "--model", "claude-opus-5-5", "--go",
+                        "--", "--runs", "2")
+        self.assertEqual(code, 0)
+        self.assertEqual(len(self.calls), 2)
+        for call, model in zip(self.calls, ("haiku", "claude-opus-5-5")):
+            self.assertEqual(call[:3], ["plugin", "eval", str(self.root)])
+            self.assertEqual(call[call.index("--model") + 1], model)
+            self.assertIn("--no-publish", call)
+            self.assertEqual(call[-2:], ["--runs", "2"])
+        self.assertIn("2/2 cases passed every run", out)
+        lines = (self.root / "runs.jsonl").read_text(encoding="utf-8").splitlines()
+        self.assertEqual([json.loads(x)["model"] for x in lines], ["haiku", "claude-opus-5-5"])
+        code, out = run("regress", "run", "--set", "demo", "--model", "haiku")
+        self.assertIn("last run cost $0.0040 and took 7 s", out)
+        self.assertEqual(len(self.calls), 2)
+
+    def test_a_failing_case_is_recorded_not_an_error(self):
+        self.passes["mutex"] = [True, False]
+        code, out = run("regress", "run", "--set", "demo", "--model", "haiku", "--go")
+        self.assertEqual(code, 0)
+        self.assertIn("1/2 cases passed every run", out)
+
+    def test_no_result_is_an_error_and_records_nothing(self):
+        trust.eval_runner = lambda args: 3
+        code, _ = run("regress", "run", "--set", "demo", "--model", "haiku", "--go")
+        self.assertEqual(code, 1)
+        self.assertFalse((self.root / "runs.jsonl").exists())
+
+    def test_a_set_without_cases_is_refused(self):
+        code, _ = run("regress", "run", "--set", "nothing-here", "--model", "haiku", "--go")
+        self.assertEqual((code, self.calls), (2, []))
+
+    def test_diff_shows_only_what_changed(self):
+        run("regress", "run", "--set", "demo", "--model", "haiku", "--go")
+        code, out = run("regress", "diff", "--set", "demo")
+        self.assertIn("no model has two runs yet", out)
+        self.passes = {"mutex": [True, False], "added": [True, True]}
+        trust.run_stamp = lambda: "20310102-030405"
+        run("regress", "run", "--set", "demo", "--model", "haiku", "--go")
+        code, out = run("regress", "diff", "--set", "demo")
+        self.assertEqual(code, 0)
+        self.assertIn("worse    mutex: passed 2/2 -> 1/2", out)
+        self.assertIn("new      added: passed 2/2", out)
+        self.assertIn("removed  nested/slice: was 2/2", out)
+        self.assertIn("3 of 3 cases changed", out)
+        code, out = run("regress", "list", "--set", "demo")
+        self.assertEqual(len(out.strip().splitlines()), 2)
+        ids = [x.split()[0] for x in out.strip().splitlines()]
+        code, out = run("regress", "diff", "--set", "demo", "--from", ids[1], "--to", ids[0])
+        self.assertIn("better   mutex: passed 1/2 -> 2/2", out)
+        code, _ = run("regress", "diff", "--set", "demo", "--from", "nope", "--to", ids[0])
+        self.assertEqual(code, 2)
 
 
 if __name__ == "__main__":

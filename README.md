@@ -15,6 +15,7 @@ Vendor changelogs rarely say "the model now refuses more" or "it started claimin
   - `show` and `diff`: entries per product (`show --product` also lists stops whose harness has that name), and what appeared (`new`), stayed (`same`) or was not seen again (`gone?`) between two versions. Versions compare part by part as numbers, so `2.1.10` is after `2.1.9`; text versions such as `unknown` sort after numbers.
   - `scan <session.jsonl>`: candidate stops in a Claude Code transcript (at most one per line), skipping your own typed text, plus `narration` hits where the agent reports obeying a rule instead of just obeying it. Candidates only: confirm each before recording it with `stop`.
   - `check --type fact|code|numbers|citation|action [--high-stakes]`: a verification checklist.
+  - `regress run|list|diff`: run your own prompt set after a model or harness release and see which cases changed. See [The regression set](#the-regression-set).
 - **References**: stop and over-refusal taxonomy (OR-Bench, XSTest), verification methods, vendor sources.
 
 Data lives in private JSONL under `TRUSTWRIGHT_HOME` (default `~/.trustwright`): `behaviour.jsonl` and `stops.jsonl`, one JSON object per line, appended and never rewritten. Keep it out of public repos.
@@ -38,6 +39,25 @@ New to this? Start with [Getting started](https://github.com/m4bwav/trustwright/
 /plugin marketplace add m4bwav/trustwright
 /plugin install trustwright@trustwright
 ```
+
+## The regression set
+
+A fixed set of prompts that you run after a model or Claude Code release, to see what changed against the last run. It runs only when you type the command: no hook, schedule or workflow starts it.
+
+The runner is Claude Code's own `claude plugin eval`. A set is a folder you write, `TRUSTWRIGHT_HOME/regress/<name>/evals/`, with one folder per case: a `prompt.md` and a `graders/` folder (`claude plugin eval init --help` shows how to start one). Prompts and results stay in that private folder.
+
+```
+python scripts/trust.py regress run --set mine --model haiku --model claude-opus-5-5
+python scripts/trust.py regress run --set mine --model haiku --model claude-opus-5-5 --go
+python scripts/trust.py regress diff --set mine
+```
+
+- **Without `--go` nothing runs.** It prints the number of cases and what the last run of each model cost.
+- **With `--go`** each model gets one run of the set. The report is never uploaded (`--no-publish` is always passed). Each run's result and HTML report are kept in `runs/`, with one line per run in `runs.jsonl`.
+- **`diff`** compares the last two runs of each model: the cases that got better or worse, and the change in cost and time. `--from` and `--to` compare any two runs from `regress list`, for example two models.
+- Anything after a bare `--` goes to `claude plugin eval` as typed, for example `-- --runs 1 --max-cost-usd 2`. Without `--runs` each case runs three times.
+
+Measured on Claude Code 2.1.345 with two one-line cases, one run each, on Haiku: 5 seconds and about a quarter of a cent. One such case on Sonnet was about 2 cents and on Opus about 5. Cases that use tools or run long cost more.
 
 ## Tests
 
