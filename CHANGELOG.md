@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+## 0.4.0 (2026-12-13)
+- The evidence footer: each answer ends with what was verified this turn. Unverified is shown only when there is something, and Confidence only when it is Medium or Low. On by default; the plugin option `footer` switches it off, and `footer_every_message` (off by default) also puts it on messages that state nothing. Before, an answer did not say what it rested on. Reason: owner decisions 2026-12-11 and 2026-12-12.
+
 ## 0.3.0 (2026-12-13)
 - `trust.py regress run|list|diff`: run a private prompt set through `claude plugin eval`, once per model, and compare runs. Nothing runs without `--go`, the report is never uploaded, and no hook or workflow starts it. Before, there was no way to see what a model or harness release changed on your own prompts. Reason: owner decision 2026-12-12.
 
