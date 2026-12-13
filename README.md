@@ -21,6 +21,15 @@ Data lives in private JSONL under `TRUSTWRIGHT_HOME` (default `~/.trustwright`):
 
 Run the script from the plugin root: `python scripts/trust.py <command> --help` lists every option; `--kind` (including `narration`), `--source` and `--category` accept only the listed names.
 
+## The judge
+
+Before an answer is accepted, a Stop hook has a small model check it against the record of the turn: what was asked, and every tool call and what it returned. The method is [verify.md](references/verify.md). An answer that states something unchecked as fact, calls it unverified without having tried to check it, cites a page that was never opened, answers a different question, narrows a claim after a correction, or blames context size is sent back once with the reason. The answer written after that is not judged again.
+
+- **On by default.** Switch it off with the plugin option `judge` (asked when the plugin is enabled, and listed in `/config`), or with `TRUSTWRIGHT_JUDGE=off` in the environment, which wins over the option. Off means the hook exits at once and no model is called.
+- **Cost.** One model call per answer, on Haiku unless `TRUSTWRIGHT_JUDGE_MODEL` names another. Measured on 30 short sessions: about 3 seconds and a tenth of a cent each. The call runs in a child session, so it does not show in the session's own usage; each judgement is a line in `judge.jsonl` in the data folder, with its cost.
+- **What it sends.** The request, the turn's tool calls and their results (cut short), and the answer go to the model through your own Claude login. Nothing goes anywhere else.
+- **If it breaks,** the answer goes through and the error is logged. A judge is a model too: it can miss a wrong answer or block a right one.
+
 ## Install
 
 New to this? Start with [Getting started](https://github.com/m4bwav/trustwright/wiki/Getting-Started): it walks through installing Python and the plugin, step by step per OS.
