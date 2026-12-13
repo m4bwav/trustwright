@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 0.1.3 (2026-12-13)
+- The version and the changelog now come from change files: a pull request adds `changes/<branch>.md`, and the `version` workflow sets the next version, writes CHANGELOG.md, tags the commit and publishes the release. Before, each pull request edited the version and the top of CHANGELOG.md by hand, so two open pull requests conflicted. Tests now run on every pull request. Reason: owner request 2026-12-11.
+- One changelog. The skill's own `skills/trustwright/CHANGELOG.md` is gone: its evergreen setup points at CHANGELOG.md, its old entries are kept at the end of that file, and a change to the skill is logged in a change file. Before, every pull request that touched the skill added a line at the end of that file by hand. Reason: two open pull requests collided there on 2026-12-12; askwright and grindwright already keep one changelog.
+
 ## 0.1.2 (2026-11-28)
 - New behaviour kind `narration`: the agent reports that it followed a rule ("no co-author line, because AGENTS.md forbids it") instead of just following it.
 - `scan` flags narration in assistant text. The skill points to a one-line global "Comply silently" rule as the fix.
