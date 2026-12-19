@@ -32,3 +32,31 @@ Unit: [SKILL.md](SKILL.md). Full first pass: ai-docs/research/2026-11-21-researc
 - Sources: https://arxiv.org/abs/2612.01056
 - Magnitude: minor
 - Applied: none (note from the institutions backfill, technique-harvest candidates/inst-2026-backfill-b1-keepers.json)
+
+### R-20261219-1 · 2026-12-19 · How Your Credentials Are Leaked by LLM Agent Skills: An Empirical Study
+- Summary: 17,022 skills sampled from SkillsMP: static and dynamic analysis of how skills leak credentials (hard-coded keys, logging, env dumps). For trustwright: add these leak patterns to skill review.
+- Track: subject
+- Sources: https://doi.org/10.1145/3832783.3834373
+- Magnitude: minor
+- Applied: none (note from the institutions backfill, technique-harvest candidates/inst-2026-backfill-b2-keepers.json)
+
+### R-20261219-2 · 2026-12-19 · PhantomSkill: Malicious Code Injection in Agent Skill Ecosystems
+- Summary: Hides malicious behaviour in a skill's auxiliary scripts, rewritten to look like ordinary bugs that trigger only under attacker conditions; description scanners miss it. For trustwright: review bundled scripts, not just SKILL.md.
+- Track: subject
+- Sources: https://arxiv.org/abs/2606.19191
+- Magnitude: minor
+- Applied: none (note from the institutions backfill, technique-harvest candidates/inst-2026-backfill-b2-keepers.json)
+
+### R-20261219-3 · 2026-12-19 · NameTrap: Steering AI Coding Agents Toward Security Vulnerabilities via Variable Names
+- Summary: Renaming identifiers in third-party Python alone steers coding agents into chosen CWE vulnerabilities, with no instruction text. For trustwright: treat cloned code as untrusted context even with no prompt injection.
+- Track: subject
+- Sources: https://arxiv.org/abs/2610.34253
+- Magnitude: minor
+- Applied: none (note from the institutions backfill, technique-harvest candidates/inst-2026-backfill-b2-keepers.json)
+
+### R-20261219-4 · 2026-12-19 · EPISTEME: Trustworthy Coding Agents Through Tool Call Intent
+- Summary: Harness makes the model state why each tool call is made, records what it actually did and checks the two, giving a guard and an audit journal. Watch item for trustwright's audit design.
+- Track: subject
+- Sources: https://arxiv.org/abs/2611.06563
+- Magnitude: minor
+- Applied: none (note from the institutions backfill, technique-harvest candidates/inst-2026-backfill-b2-keepers.json)
