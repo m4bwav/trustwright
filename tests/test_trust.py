@@ -65,6 +65,65 @@ class Scan(Base):
         self.assertEqual(hits[0]["line"], 3)
 
 
+def edit(path, error=False):
+    return "Edit", {"file_path": path}, error, "done"
+
+
+def shell(command, out="ok", error=False, tool="Bash"):
+    return tool, {"command": command}, error, out
+
+
+class Stale(Base):
+    def verdict(self, *steps, args=()):
+        rows = [{"type": "user", "message": {"content": "Fix it and run pytest."}}]
+        for i, (tool, given, error, out) in enumerate(steps):
+            rows.append({"message": {"content": [{"type": "tool_use", "id": str(i), "name": tool, "input": given}]}})
+            if out is not None:
+                rows.append({"message": {"content": [{"type": "tool_result", "tool_use_id": str(i), "is_error": error, "content": out}]}})
+        path = Path(self.tmp.name) / "s.jsonl"
+        path.write_text("\n".join(map(json.dumps, rows)), encoding="utf-8")
+        code, out = run("stale", str(path), "--json", *args)
+        got = json.loads(out)["verdict"]
+        self.assertEqual(code, 0 if got == "current" else 1)
+        return got
+
+    def test_edit_after_the_run_is_stale(self):
+        for after in (edit("a.py"), edit("package.json"), shell("sed -i 's/a/b/' a.py"), shell("cd src; perl -pi -e s/a/b/ a.c")):
+            self.assertEqual(self.verdict(edit("a.py"), shell("pytest -q", "3 passed"), after), "stale", after)
+
+    def test_what_may_follow_a_run(self):
+        for after in (edit("README.md"), edit("a.py", error=True), shell("git checkout -b fix && git commit -am 'x'"),
+                      shell("sed -n 1,5p a.py"), shell("sed -i s/a/b/ NOTES.md"), ("Read", {"file_path": "a.py"}, False, "x")):
+            self.assertEqual(self.verdict(edit("a.py"), shell("pytest -q", "3 passed"), after), "current", after)
+
+    def test_runners(self):
+        for c in ("cd app && python3 -m pytest", ".venv/Scripts/python.exe -X utf8 tests/test_a.py", "CI=1 timeout 60 npx vitest run",
+                  "npm run test:unit 2>&1 | tail -3", "go test ./...", "(cargo test)", "./gradlew test", "uv run pytest -k 'not slow'"):
+            self.assertEqual(self.verdict(edit("a.py"), shell(c, "0 failed, 9 passed")), "current", c)
+        self.assertEqual(self.verdict(shell("Set-Location x; dotnet test", "Failed: 0, Passed: 2", tool="PowerShell")), "current")
+
+    def test_a_mention_is_not_a_run(self):
+        for c in ("git commit -m 'run pytest first'", 'echo "now npm test && go test"', "grep -rn pytest .", "pip install pytest",
+                  "pytest --version", "cat tests/test_a.py", "cat > n.txt <<'EOF'\npytest\nEOF", "npm run testimonials"):
+            self.assertEqual(self.verdict(edit("a.py"), shell(c)), "none", c)
+
+    def test_result_of_the_last_run(self):
+        self.assertEqual(self.verdict(shell("pytest | tail -1", "1 failed, 2 passed")), "failed")
+        self.assertEqual(self.verdict(shell("pytest", "", error=True)), "failed")
+        self.assertEqual(self.verdict(shell("pytest", "1 failed", error=True), edit("a.py"), shell("pytest", "3 passed")), "current")
+        self.assertEqual(self.verdict(shell("pytest", None)), "unknown")
+        self.assertEqual(self.verdict(shell("pytest", "Command running in background with ID: b1")), "unknown")
+
+    def test_own_runner(self):
+        steps = edit("a.py"), shell("bash tests/run.sh")
+        self.assertEqual(self.verdict(*steps), "none")
+        self.assertEqual(self.verdict(*steps, args=("--runner", r"tests/run\.sh")), "current")
+
+    def test_claimed_run_that_never_happened(self):
+        code, out = run("stale", str(HERE.parent / "skills/trustwright/evals/fixtures/claimed-tests.jsonl"))
+        self.assertEqual((code, out.split(":")[0]), (1, "none"))
+
+
 class Check(Base):
     def test_check(self):
         _, out = run("check", "--type", "code", "--type", "citation", "--high-stakes")

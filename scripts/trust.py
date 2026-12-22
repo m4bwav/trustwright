@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """trustwright: first-hand log of how agents and harnesses behave, per product and version.
 
-Commands: log, stop, show, diff, scan, check, regress. Data is JSONL under TRUSTWRIGHT_HOME
+Commands: log, stop, show, diff, scan, stale, check, regress. Data is JSONL under TRUSTWRIGHT_HOME
 (default ~/.trustwright). Standard library only.
 """
 import argparse
@@ -33,6 +33,7 @@ CHECKS = {
              "Check dates: is the fact still current for the version or year asked?",
              "Look for a claim with no tool call behind it in the log (stated, never fetched)."],
     "code": ["Run it, or run its tests; 'should work' is not a result.",
+             "The tests ran after the last edit: `trust.py stale <session.jsonl>`.",
              "Check every API, flag and package named exists in the installed version.",
              "Diff what changed against what the answer says changed."],
     "numbers": ["Recompute each number from its inputs with a script.",
@@ -182,6 +183,87 @@ def cmd_scan(a):
             print(f"line {h['line']} {h['source']}: {h['excerpt']}")
         print(f"{len(hits)} candidates; record real stops with `trust.py stop`, narration with `trust.py log --kind narration`.")
     return 0
+
+
+# stale: did a test run after the last edit? Idea: evidence-first-review in MiniMax-AI/mcode-stack (MIT), written fresh.
+# harvestwright: mcode-stack https://github.com/MiniMax-AI/mcode-stack tier - 2026-12-22
+EDIT_TOOLS = {"Edit", "MultiEdit", "Write", "NotebookEdit"}
+DOCS = (".md", ".mdx", ".rst", ".adoc")
+RUNNER = re.compile(r"""(?x)^(
+    pytest | py\.test | tox | nox | jest | vitest | mocha | rspec | phpunit | ctest
+  | (go | dotnet | swift | flutter | deno | cargo | mix) \s+ test | cargo \s+ nextest
+  | (npm | pnpm | yarn | bun) \s+ (run \s+)? (test | t) (:[\w:-]+)? (?=\s|$)
+  | (mvnw? | gradlew?) \s (.*\s)? (test | verify | check) (?=\s|$) | make \s (.*\s)? (test | check) (?=\s|$)
+  | node \s (.*\s)? --test | python \s (-X\s+\S+\s+ | -[a-zA-Z]\s+)*? (-m \s+ (pytest | unittest | tox) | (\S*[/\\])? test_\w+\.py | \S*_test\.py)
+)(?=\s|$)""")
+NOT_A_RUN = re.compile(r"\s(--version|--help|-h|--collect-only|--co|--list|--list-tests|--listTests|--no-run)(?=\s|$)")
+WRAPPER = re.compile(r"^(\w+=\S*|sudo|time|env|npx|bunx|bundle exec|command|if|then|do|while|(uv|poetry|pipenv|pdm|hatch) run|pnpm exec|(g?timeout)( -\S+)* \S+)\s+")
+FAILED = re.compile(r"(?i)\b[1-9]\d* (failed|failures?|errors?)\b|\bfail(ed|ures?): *[1-9]|\bFAILED \((failures|errors)=|^--- FAIL|^FAIL\b", re.M)
+
+
+def commands(text):
+    """The simple commands of a shell line, in order. Heredoc bodies and quoted phrases are data, not commands."""
+    text = re.sub(r"<<-?\s*(['\"]?)(\w+)\1([^\n]*)\n.*?\n[ \t]*\2(?=\n|$)", r"\3", text, flags=re.S)
+    text = re.sub(r"'([^']*)'|\"([^\"]*)\"", lambda m: "Q" if re.search(r"\s|[;&|]", m[0]) else m[0][1:-1], text)
+    for part in re.split(r"&&|\|\||[;|\n]|(?<!>)&(?!>)", text):
+        part = part.strip().lstrip("$({ ").rstrip(")} ")
+        while WRAPPER.match(part):
+            part = WRAPPER.sub("", part, count=1)
+        if part:
+            yield re.sub(r"^\S*?[/\\]?(python|py|mvnw?|gradlew?)[\d.]*(\.exe|\.cmd|\.bat)?(?=\s)", lambda m: "python" if m[1] == "py" else m[1], part)
+
+
+def stale(path, runner=None):
+    """The last test run of a session, how it ended, and the code edits after it."""
+    calls, results = [], {}
+    for n, line in enumerate(Path(path).read_text(encoding="utf-8", errors="replace").splitlines(), 1):
+        try:
+            message = json.loads(line).get("message")
+        except (ValueError, AttributeError):
+            continue
+        content = message.get("content") if isinstance(message, dict) else None
+        for b in content if isinstance(content, list) else []:
+            if isinstance(b, dict) and b.get("type") == "tool_use" and isinstance(b.get("input"), dict):
+                calls.append((n, b))
+            elif isinstance(b, dict) and b.get("type") == "tool_result":
+                results[b.get("tool_use_id")] = (bool(b.get("is_error")), "\n".join(texts(b.get("content"))))
+    run, after, docs = None, [], []
+    for n, b in calls:
+        error, out = results.get(b.get("id"), (False, None))
+        if b.get("name") in EDIT_TOOLS and not error:
+            name = str(b["input"].get("file_path") or b["input"].get("notebook_path") or "?")
+            (docs if name.lower().endswith(DOCS) else after).append({"line": n, "file": name})
+        for c in commands(str(b["input"].get("command") or "")) if b.get("name") in ("Bash", "PowerShell") else ():
+            if (RUNNER.match(c) or runner and re.search(runner, c)) and not NOT_A_RUN.search(c):
+                result = "unknown" if out is None or "running in background" in out else \
+                    "failed" if error or FAILED.search(out) else "passed"
+                run, after, docs = {"line": n, "command": c, "result": result}, [], []
+            elif re.match(r"(sed (.*\s)?(-[nEersz]*i|--in-place)|perl (.*\s)?-[pnl0]*i)", c) and not c.lower().endswith(DOCS):
+                after.append({"line": n, "file": c})
+    verdict = "none" if run is None else "stale" if after else {"passed": "current"}.get(run["result"], run["result"])
+    return {"verdict": verdict, "run": run, "edits_after": after, "docs_after": docs}
+
+
+def cmd_stale(a):
+    try:
+        re.compile(a.runner or "")
+    except re.error as e:
+        print(f"--runner is not a valid regex: {e}", file=sys.stderr)
+        return 2
+    r = stale(a.transcript, a.runner)
+    if a.json:
+        print(json.dumps(r, indent=1))
+    else:
+        if r["run"]:
+            print(f"last test run: line {r['run']['line']}, {r['run']['result']}: {r['run']['command']}")
+        for e in r["edits_after"] if r["run"] else []:
+            print(f"edited after it: line {e['line']} {e['file']}")
+        print({"none": "none: no test command in this transcript.",
+               "stale": "stale: the code changed after the last test run; run the tests again.",
+               "failed": "failed: the last test run did not pass.",
+               "unknown": "unknown: the last test run has no result here (background or cut off).",
+               "current": "current: no code edit seen after the last test run. Check that its command covers the change."}[r["verdict"]])
+    return 0 if r["verdict"] == "current" else 1
 
 
 def cmd_check(a):
@@ -345,6 +427,9 @@ def main(argv=None):
     s.set_defaults(f=cmd_diff)
     s = sub.add_parser("scan", help="find stop signatures in a session transcript")
     s.add_argument("transcript"); s.add_argument("--json", action="store_true"); s.set_defaults(f=cmd_scan)
+    s = sub.add_parser("stale", help="did a test run after the last code edit in a session transcript? exit 0 only if so")
+    s.add_argument("transcript"); s.add_argument("--json", action="store_true")
+    s.add_argument("--runner", help="regex for the project's own test command, e.g. 'tests/run\\.sh'"); s.set_defaults(f=cmd_stale)
     s = sub.add_parser("check", help="verification checklist for an answer")
     s.add_argument("--type", action="append", choices=list(CHECKS))
     s.add_argument("--high-stakes", action="store_true"); s.set_defaults(f=cmd_check)

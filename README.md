@@ -14,6 +14,7 @@ Vendor changelogs rarely say "the model now refuses more" or "it started claimin
   - `stop`: a false-positive stop or refusal (harness, version, model, task, source, category, verbatim message, workaround).
   - `show` and `diff`: entries per product (`show --product` also lists stops whose harness has that name), and what appeared (`new`), stayed (`same`) or was not seen again (`gone?`) between two versions. Versions compare part by part as numbers, so `2.1.10` is after `2.1.9`; text versions such as `unknown` sort after numbers.
   - `scan <session.jsonl>`: candidate stops in a Claude Code transcript (at most one per line), skipping your own typed text, plus `narration` hits where the agent reports obeying a rule instead of just obeying it. Candidates only: confirm each before recording it with `stop`.
+  - `stale <session.jsonl>`: did a test run after the last code edit? It prints the last test command, how it ended and every file edited after it, and exits 0 only when the last run passed and no code edit followed. `--runner REGEX` adds a project's own test command. See [How far to trust `stale`](#how-far-to-trust-stale).
   - `check --type fact|code|numbers|citation|action [--high-stakes]`: a verification checklist.
   - `regress run|list|diff`: run your own prompt set after a model or harness release and see which cases changed. See [The regression set](#the-regression-set).
 - **References**: stop and over-refusal taxonomy (OR-Bench, XSTest), verification methods, vendor sources.
@@ -22,6 +23,12 @@ Vendor changelogs rarely say "the model now refuses more" or "it started claimin
 Data lives in private JSONL under `TRUSTWRIGHT_HOME` (default `~/.trustwright`): `behaviour.jsonl` and `stops.jsonl`, one JSON object per line, appended and never rewritten. Keep it out of public repos.
 
 Run the script from the plugin root: `python scripts/trust.py <command> --help` lists every option; `--kind` (including `narration`), `--source` and `--category` accept only the listed names.
+
+## How far to trust `stale`
+
+- **Trust** a `stale` verdict when it names a code file: that edit came after the last test command. The verdicts match the labels on 32 made-up sessions, 18 of them set aside while the rules were written.
+- **A hint only**: `none` (a test script of your own needs `--runner`), and `failed` or passed when a pipe hides the exit code, since the outcome is then read from the output text.
+- **It cannot see** files changed by a script, a formatter, `git` or a redirect (only the edit tools, `sed -i` and `perl -i`), whether the command covers the change, or edits that sit in another transcript. Edits to `.md`, `.rst` and `.adoc` files are listed in `--json` and do not make a run stale.
 
 ## The judge
 
