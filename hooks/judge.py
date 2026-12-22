@@ -127,7 +127,7 @@ def newest(path, final):
     until = time.monotonic() + WAIT
     while True:
         with open(path, "rb") as f:
-            f.seek(max(0, f.seek(0, 2) - 200_000))
+            f.seek(max(0, f.seek(0, 2) - 1_000_000))
             end = f.read()
         if mark in end or time.monotonic() >= until:
             break
