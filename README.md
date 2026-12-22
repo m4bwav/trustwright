@@ -27,10 +27,12 @@ Run the script from the plugin root: `python scripts/trust.py <command> --help` 
 ## How far to trust `stale`
 
 - **Trust** a `stale` verdict when it names a code file: that edit came after the last test command. `current` needs a count of passed tests, or a line that go or gradle prints for tests that ran. An exit code alone is never a pass.
-- **A run of no tests** (a filter that matches nothing, a package without tests) is `none-ran`, never `current`. When some packages have no tests and others ran, the run is a pass.
-- **A hint only**: `none` (a test script of your own needs `--runner`) and `unknown`, which means the output does not show that a test passed: a quiet `make test`, a run in the background, or output cut by `tail` or sent to a file. `--passed REGEX` names the text your own runner prints when tests ran and passed. The outcome is read from the output text, so a program that prints "3 passed" about something else can mislead it.
+- **When the exit code is hidden** (`| tail`, `| tee`, `; echo done`, `|| true`), any sign of trouble in the output (fail, error, interrupt, threshold, missing script and the like, apart from a count of zero) makes the answer `unknown`, or `failed` when the runner's own summary says so. So does a `head`, a `grep` or a short `tail` that could have cut a failure away. When the exit code is visible, only a runner's own failure summary counts, not a test's name.
+- **A run of no tests** (a filter that matches nothing, a package without tests, every test skipped) is `none-ran`, never `current`. When some packages have no tests and others ran, the run is a pass.
+- **A hint only**: `none` (a test script of your own needs `--runner`) and `unknown`, which means the output does not show that the tests passed: a quiet `make test`, a run in the background, or one of the cases above. `--passed REGEX` names the text your own runner prints when tests ran and passed.
+- **It can say `current` wrongly** when a program prints "3 passed" about something else, when one command line runs several test commands and one of them prints nothing, when a script hides a failure and does not mention it, or when a later test command is one it does not know.
 - **It cannot see** files changed by a script, a formatter, `git` or a redirect (only the edit tools, `sed -i` and `perl -i`), whether the command covers the change, or edits that sit in another transcript. Edits to `.md`, `.mdx`, `.rst` and `.adoc` files are listed in `--json` and do not make a run stale.
-- **Tested** on made-up sessions with known answers. The last 36 were written before the rules they test: 34 were right on the first run, and the other two said `unknown` for a pass and for a failure.
+- **Tested** on made-up sessions with known answers. The last 32 were written before the rules they test, and all 32 were right on the first run; 10 of them accept either `failed` or `unknown`.
 
 ## The judge
 

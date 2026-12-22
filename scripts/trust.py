@@ -190,21 +190,31 @@ def cmd_scan(a):
 EDIT_TOOLS = {"Edit", "MultiEdit", "Write", "NotebookEdit"}
 DOCS = (".md", ".mdx", ".rst", ".adoc")
 RUNNER = re.compile(r"""(?x)^(
-    pytest | py\.test | tox | nox | jest | vitest | mocha | rspec | phpunit | ctest
+    pytest | py\.test | tox | nox | jest | vitest | mocha | rspec | phpunit | ctest | invoke-pester | (playwright | turbo (\s+ run)?) \s+ test | cypress \s+ run
+  | nx \s+ (test (?=\s|$) | \S.* \s (-t | --targets?)[ =]test\b)
   | (go | dotnet | swift | flutter | deno | cargo | mix) \s+ test | cargo \s+ nextest
-  | (npm | pnpm | yarn | bun) \s+ (run \s+)? (test | t) (:[\w:-]+)? (?=\s|$)
+  | (npm | pnpm | yarn | bun) \s+ (-\S+ \s+ ([^-\s]\S* \s+)??)* (run \s+)? (test | t) (:[\w:-]+)? (?=\s|$)
   | (mvnw? | gradlew?) \s (.*\s)? (test | verify | check) (?=\s|$) | make \s (.*\s)? (test | check) (?=\s|$)
-  | node \s (.*\s)? --test | python \s (-X\s+\S+\s+ | -[a-zA-Z]\s+)*? (-m \s+ (pytest | unittest | tox) | (\S*[/\\])? test_\w+\.py | \S*_test\.py)
-)(?=\s|$)""")
+  | node \s (.*\s)? --test | python \s (-X\s+\S+\s+ | -[a-zA-Z]\s+ | --\S+\s+)*? (-m \s+ (coverage \s+ run \s+ (-\S+\s+)*? -m \s+)? (pytest | unittest | tox) | manage\.py \s+ test | (\S*[/\\])? test_\w+\.py | \S*_test\.py)
+)(?=\s|$)""", re.I)
 NOT_A_RUN = re.compile(r"\s(--version|--help|-h|--collect-only|--co|--list|--list-tests|--listTests|--no-run|--dry-run|--just-print|--recon)(?=\s|$)"
                        r"|^make (.*\s)?-[a-zA-Z]*n[a-zA-Z]*(?=\s|$)")
-WRAPPER = re.compile(r"^(\w+=\S*|sudo|time|env|npx|bunx|bundle exec|command|if|then|do|while|(uv|poetry|pipenv|pdm|hatch) run|pnpm exec|(g?timeout)( -\S+)* \S+"
+WRAPPER = re.compile(r"^(\w+=\S*|sudo|time|env|(npx|bunx)( -\S+)*|(pnpm|yarn|bun)( exec| dlx| x)?(?= (jest|vitest|mocha|playwright|cypress|turbo|nx) )|bundle exec|command|if|then|do|while|(uv|poetry|pipenv|pdm|hatch) run|(g?timeout)( -\S+)* \S+"
                      r"|docker([ -]compose( (-f|-p|--file|--profile) \S+)*)? (run|exec)( (-[euvwp]|--(env|env-file|user|volume|workdir|name)) [^-\s]\S*| -\S+)* [^-\s]\S*)\s+")
-PROGRAM = re.compile(r"^(?:\S*[/\\])?(python|py|mvnw?|gradlew?|pytest|jest|vitest|mocha|phpunit|rspec|tox|nox)[\d.]*(\.exe|\.cmd|\.bat)?(?=\s|$)")
+PROGRAM = re.compile(r"^(?:\S*[/\\])?(python|py|coverage run|mvnw?|gradlew?|pytest|jest|vitest|mocha|phpunit|rspec|tox|nox)[\d.]*(\.exe|\.cmd|\.bat)?(?=\s|$)")
 IN_PLACE = re.compile(r"(sed (.*\s)?(-[nEersz]*i|--in-place)|perl (.*\s)?-[pnl0]*i)")
 COLOUR = re.compile(r"\x1b\[[\d;]*m")
-FAILED = re.compile(r"(?i)\b[1-9]\d* (tests? )?(fail|failed|failures?|errors?)\b|\bfail(ed|ures?): *[1-9]|\bFAILED \((failures|errors)=|^--- FAIL|^FAIL\b"
-                    r"|^[^\s\w]? ?fail [1-9]|^\u2139 fail [1-9]|^BUILD FAIL", re.M)
+# A pass mark in front of (or behind) a test's name: the name may say "3 failed uploads".
+PASS_LINE = re.compile(r"^[ \t]*([\u2713\u2714\u221a]|\[\+\]|ok[ \t]+\S|PASS(ED)?\b).*$|^.*(\.\.\. ok|\bPASSED([ \t]+\[ *\d+%\])?)[ \t]*$", re.M)
+# A runner's own summary or marker of a failure, not a word in a sentence.
+FAILED = re.compile(r"""(?xm) ((^|[\]:,|.;=]) [^\w\n]{0,12} | (?i:\b(tests?|files|errors|with)) [ \t]+) [1-9]\d* [ ] (?i:tests? [ ])? (?i:fail(ed|ing|ures?)? | errors?)
+      (?= [ \t]* ([,|;(\])] | $ | in [ ] \d | out [ ] of | during))
+  | \b(?i:failed | failures | errors): [ \t]* [1-9]\d* (?= [ \t]* ([,|.] | $)) | ^(\u2139 | [^\w\n]{0,2}) [ ]? fail [ ] [1-9]\d*$ | \bFAILED [ ] \((failures|errors)=
+  | ^[ \t]*(--- [ ])? FAIL(ED)? \b | ^ERROR [ ] \S+(::|\.py) | \bBUILD [ ] FAIL""")
+# Looked for only when the exit code is hidden. Any of these words then takes the pass away.
+TROUBLE = re.compile(r"(?i)fail|error|abort|interrupt|threshold|missing script|exception|panic|fatal|crash|killed|terminated|timed out|not found|not run|not met"
+                     r"|cannot|unhandled|\bexit\w*( with)?( code| status)?\W{0,3}[1-9]|^[1-9]\d{0,2}\s*\Z", re.M)
+HARMLESS = re.compile(r"(?i)\b0 (tests? )?(fail(ed|ing|ures?)?|errors?|interrupted)\b|\b(fail(ed|ures?)?|errors?):?[ \t]*0\b|\b\d+ x(failed|passed)\b")
 # Only a count of tests that ran, or a runner's own line for a package or task whose tests ran, is a pass.
 PASSED = re.compile(r"""(?xim) (?<![\d.,]) [1-9]\d* \s (tests? \s)? (passed | passing) \b | \b passed: \s* [1-9] | ^[ \t]* [1-9]\d* \s pass $
   | ^ ([#]|\u2139) \s pass \s [1-9] | \b tests \s run: \s* [1-9] | \b (ran | executed) \s [1-9]\d* \s tests? \b | (?<![\d.,]) [1-9]\d* \s (tests? | examples? | runs), \s .{0,60} \b 0 \s failures
@@ -212,22 +222,36 @@ PASSED = re.compile(r"""(?xim) (?<![\d.,]) [1-9]\d* \s (tests? \s)? (passed | pa
   | ^ok \s+ \S+ \s+ (\(cached\) | [\d.]+m?s) (?! .* no \s tests) | ^--- \s PASS: | ^> \s Task \s \S*test (\s (UP-TO-DATE | FROM-CACHE))? $ [\s\S]{0,20000}? ^BUILD \s SUCCESSFUL""")
 ALL_SKIPPED = re.compile(r"(?i)\btests run: (\d+), failures: 0, errors: 0, skipped: \1\b|\bran (\d+) tests?\b[^(]{0,80}\(skipped=\2\)"
                          r"|\b(\d+) examples?, 0 failures, \3 pending|\bexecuted (\d+) tests?, with \4 tests? skipped")
-NONE_RAN = re.compile(r"(?i)\bno (tests?|examples?|test files?) (were |was )?(files?|found|to run|executed|ran|match\w*)\b"
-                      r"|\b(ran|running|executed) 0 tests|\b0 (tests?|examples?|passing|passed)\b|^(#|\u2139) tests 0$|test NO-SOURCE", re.M)
-CUT = re.compile(r"\|\s*(tail|head|grep|egrep|rg|sed|awk|findstr|select-\w+|sls)\b|>\s*[^&\s]", re.I)
+NONE_RAN = re.compile(r"(?i)\bno (tests?|examples?|test files?) (were |was |is )?(files?|found|to run|executed|ran|available|match\w*)\b"
+                      r"|\b(ran|running|executed) 0 tests|\b0 (tests?|examples?|passing|passed)\b|\b\d+ (skipped|deselected|ignored)\b|\bpassed: +0\b|^(#|\u2139) tests 0$|test NO-SOURCE", re.M)
+# What a pipe leaves out. A filter may drop the failures, unless it asks for them. A tail may cut them off above.
+FILTER = re.compile(r"(?<!\|)\|(?!\|)\s*(head|e?grep|rg|sed|awk|findstr|select-string|sls|select(-object)? -f\w*)\b([^;&\n]*)", re.I)
+TAIL = re.compile(r"(?:\btail|\s-last)\b[ \t]*(?:-n|--lines)?[ =-]*(\d+)?", re.I)
+# Lines that would name a failure anywhere in the run, so that a cut above them hides nothing.
+WHOLE = re.compile(r"\b(passed|failed|skipped|warnings?|xfailed)\b.{0,120} in [\d.]+m?s|\bpassing \(|^OK\b|\bBUILD SUCCESS|^[^\w\n]*(Test Suites|Test Files)\b|\bfail 0$|^[ \t]*0 fail$"
+                   r"|\btest result: ok|^ok\s|\btests? passed, 0 |\b(examples?|tests?|runs)\b.{0,60} 0 failures", re.M)
 
 
-def outcome(error, out, command, passed=None):
-    """What the result of a test command shows. No sign that a test ran is never a pass, whatever the exit code."""
+def outcome(error, out, command, hidden=False, passed=None):
+    """What the result of a test command shows. `hidden`: a pipe, `;` or `||` keeps the tests' exit code out of sight."""
     if out is None or "running in background" in out:
         return "unknown"
     out = COLOUR.sub("", out)
-    if error or FAILED.search(out):
+    names_off = PASS_LINE.sub("", out)
+    if FAILED.search(names_off):
         return "failed"
-    out = ALL_SKIPPED.sub("0 tests", out)
-    if PASSED.search(out) or passed and re.search(passed, out):
-        return "passed"
-    return "none-ran" if NONE_RAN.search(out) and not CUT.search(command) else "unknown"
+    seen = ALL_SKIPPED.sub("0 tests", out)
+    if re.search(r"^[ \t]*--- SKIP", out, re.M) and "--- PASS" not in out:
+        seen = re.sub(r"^ok\s.*", "0 tests", seen, flags=re.M)  # go prints "ok" for a package that skipped every test
+    good = PASSED.search(seen) or passed and re.search(passed, out)
+    if error:
+        return "none-ran" if NONE_RAN.search(seen) and not good else "failed"
+    tails = [int(m[1] or 10) for m in TAIL.finditer(command)]
+    cut = hidden and (any("fail" not in m[3].lower() for m in FILTER.finditer(command)) or
+                      not WHOLE.search(out) and (re.search(r">\s*[^&\s]", command) or any(len(out.strip().splitlines()) >= n for n in tails)))
+    if cut or hidden and TROUBLE.search(HARMLESS.sub("", names_off)):
+        return "unknown"
+    return "passed" if good else "none-ran" if NONE_RAN.search(seen) and not (hidden and tails) else "unknown"
 
 
 def commands(text):
@@ -244,7 +268,7 @@ def commands(text):
         part = part.strip().lstrip("$({ ").rstrip(")} ")
         while WRAPPER.match(part):
             part = WRAPPER.sub("", part, count=1)
-        yield op, PROGRAM.sub(lambda m: "python" if m[1] == "py" else m[1], part)
+        yield op, PROGRAM.sub(lambda m: "python" if m[1] in ("py", "coverage run") else m[1], part)
 
 
 def stale(path, runner=None, passed=None):
@@ -260,21 +284,24 @@ def stale(path, runner=None, passed=None):
             if isinstance(b, dict) and b.get("type") == "tool_use" and isinstance(b.get("input"), dict):
                 calls.append((n, b))
             elif isinstance(b, dict) and b.get("type") == "tool_result":
-                results[b.get("tool_use_id")] = (bool(b.get("is_error")), "\n".join(texts(b.get("content"))))
+                results[str(b.get("tool_use_id"))] = (bool(b.get("is_error")), "\n".join(texts(b.get("content"))))
     run, after, docs = None, [], []
     for n, b in calls:
-        error, out = results.get(b.get("id"), (False, None))
-        if b.get("name") in EDIT_TOOLS and not error:
+        error, out = results.get(str(b.get("id")), (False, None))
+        if str(b.get("name")) in EDIT_TOOLS and not error:
             name = str(b["input"].get("file_path") or b["input"].get("notebook_path") or "?")
             (docs if name.lower().endswith(DOCS) else after).append({"line": n, "file": name})
         text = str(b["input"].get("command") or "") if b.get("name") in ("Bash", "PowerShell") else ""
         exit_ok = None  # of the command before this one, where the test result tells; None: not known
-        for op, c in commands(text):
+        line = list(commands(text))
+        tests = [bool((RUNNER.match(c) or runner and re.search(runner, c)) and not NOT_A_RUN.search(c)) for _, c in line]
+        hidden = any(op != "&&" for op, _ in line[tests.index(True) + 1:]) if any(tests) else False
+        for (op, c), is_test in zip(line, tests):
             if (op == "&&" and exit_ok is False) or (op == "||" and exit_ok is True):
                 continue  # the shell never reached it
             exit_ok = None
-            if (RUNNER.match(c) or runner and re.search(runner, c)) and not NOT_A_RUN.search(c):
-                result = outcome(error, out, text, passed)
+            if is_test:
+                result = outcome(error, out, text, hidden, passed)
                 run, after, docs = {"line": n, "command": c, "result": result}, [], []
                 exit_ok = {"passed": True, "failed": False}.get(result)
             elif IN_PLACE.match(c) and not c.lower().endswith(DOCS):
