@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+## 0.4.1 (2026-12-22)
+- `trust.py check --type numbers` and a new references/invented-numbers.md add a test for tools that invent their numbers: call twice with the same input, then with a name that does not exist. Reason: an agent framework's tools returned random commit counts, coverage and latency as real (harvest of ishandutta2007/claude-agent-orchestration), and matching a number to its tool output passes such a tool. The stop judge does not read the new file, and its prompt is unchanged: in verify.md the same text made it send back good answers.
+
 ## 0.4.0 (2026-12-13)
 - The evidence footer: each answer ends with what was verified this turn. Unverified is shown only when there is something, and Confidence only when it is Medium or Low. On by default; the plugin option `footer` switches it off, and `footer_every_message` (off by default) also puts it on messages that state nothing. Before, an answer did not say what it rested on. Reason: owner decisions 2026-12-11 and 2026-12-12.
 
