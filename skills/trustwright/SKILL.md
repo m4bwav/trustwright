@@ -1,6 +1,6 @@
 ---
 name: trustwright
-description: "Records and checks how AI coding agents behave per product and version (Claude Code, Codex, Copilot, Cursor, Gemini CLI, claude.ai). Logs a behaviour observation, registers a false-positive safety stop or refusal with its source, category and the model that took over, scans one session or a folder of them for stops, compares two versions, and gives a checklist to verify an answer before it is accepted. Use on 'log this refusal', 'that was a false positive stop', 'my message was flagged', 'it switched models on me', 'how often was I refused', 'did this get worse in the new version', 'Claude Code keeps doing X since the update', 'is this answer right, check it', 'did it really run the tests', 'record that the agent hallucinated'. Not for Windows host quirks (quirkwright), context size (context-health) or whether a skill is worth its tokens (evergreen-worth)."
+description: "Records and checks how AI coding agents behave per product and version (Claude Code, Codex, Copilot, Cursor, Gemini CLI, claude.ai). Logs a behaviour observation, registers a false-positive safety stop or refusal with its source, category and the model that took over, scans a session file or a whole folder for stops, compares two versions, and gives a checklist to verify an answer before it is accepted. Use on 'log this refusal', 'that was a false positive stop', 'my message was flagged', 'it switched models on me', 'how often was I refused', 'did this get worse in the new version', 'Claude Code keeps doing X since the update', 'is this answer right, check it', 'did it really run the tests', 'record that the agent hallucinated'. Not for Windows host quirks (quirkwright) or context size (context-health)."
 license: MIT
 ---
 
@@ -53,4 +53,4 @@ A person's own prompt set, run after a release: `TRUST regress run --set <name> 
 
 ## Maintenance
 
-Vendor pages, papers and tools are in [sources](../../references/sources.md). Refresh when a listed harness ships a major version or a stop looks different. This unit keeps itself current: [MAINTENANCE.md](MAINTENANCE.md) has the rules, [RESEARCH.md](RESEARCH.md) the findings, [LEARNINGS.md](LEARNINGS.md) the lessons, [TESTS.md](TESTS.md) the runs and [CHANGELOG.md](../../CHANGELOG.md) the changes.
+Vendor pages, papers and tools are in [sources](../../references/sources.md). Refresh when a listed harness ships a major version or a stop looks different. This is an evergreen unit (state in `evergreen.json`): [MAINTENANCE.md](MAINTENANCE.md) has the rules, [RESEARCH.md](RESEARCH.md) the findings, [LEARNINGS.md](LEARNINGS.md) the lessons, [TESTS.md](TESTS.md) the runs and [CHANGELOG.md](../../CHANGELOG.md) the changes.
