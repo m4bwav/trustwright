@@ -1,10 +1,11 @@
 import io
 import json
 import os
+import subprocess
 import sys
 import tempfile
 import unittest
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -100,11 +101,15 @@ class Stale(Base):
         for c in ("cd app && python3 -m pytest", ".venv/Scripts/python.exe -X utf8 tests/test_a.py", "CI=1 timeout 60 npx vitest run",
                   "npm run test:unit 2>&1 | tail -3", "go test ./...", "(cargo test)", "./gradlew test", "uv run pytest -k 'not slow'"):
             self.assertEqual(self.verdict(edit("a.py"), shell(c, "0 failed, 9 passed")), "current", c)
+        for c in ("docker compose run --rm app pytest -q", "docker-compose -f ci.yml run -e CI=1 api npm test", "docker exec -it -w /app web pytest",
+                  "node_modules/.bin/jest", "pytest -n 4"):
+            self.assertEqual(self.verdict(edit("a.py"), shell(c, "9 passed")), "current", c)
         self.assertEqual(self.verdict(shell("Set-Location x; dotnet test", "Failed: 0, Passed: 2", tool="PowerShell")), "current")
 
     def test_a_mention_is_not_a_run(self):
         for c in ("git commit -m 'run pytest first'", 'echo "now npm test && go test"', "grep -rn pytest .", "pip install pytest",
-                  "pytest --version", "cat tests/test_a.py", "cat > n.txt <<'EOF'\npytest\nEOF", "npm run testimonials"):
+                  "pytest --version", "cat tests/test_a.py", "cat > n.txt <<'EOF'\npytest\nEOF", "npm run testimonials",
+                  "make -n test", "make --dry-run check", "docker run --rm pytest ls"):
             self.assertEqual(self.verdict(edit("a.py"), shell(c)), "none", c)
 
     def test_result_of_the_last_run(self):
@@ -115,9 +120,65 @@ class Stale(Base):
         self.assertEqual(self.verdict(shell("pytest", "Command running in background with ID: b1")), "unknown")
 
     def test_own_runner(self):
-        steps = edit("a.py"), shell("bash tests/run.sh")
+        steps = edit("a.py"), shell("bash tests/run.sh", "all good")
         self.assertEqual(self.verdict(*steps), "none")
-        self.assertEqual(self.verdict(*steps, args=("--runner", r"tests/run\.sh")), "current")
+        self.assertEqual(self.verdict(*steps, args=("--runner", r"tests/run\.sh")), "unknown")
+        self.assertEqual(self.verdict(*steps, args=("--runner", r"tests/run\.sh", "--passed", "^all good$")), "current")
+
+    def test_a_run_of_no_tests_is_not_a_pass(self):
+        for c, out in (("cargo test nosuch", "running 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 14 filtered out"),
+                       ("go test ./...", "?   \tex.com/a\t[no test files]"), ("go test -run TestNope", "ok  \tex.com/a\t0.2s [no tests to run]"),
+                       ("npx jest --passWithNoTests", "No tests found, exiting with code 0"),
+                       ("npx vitest run --passWithNoTests", "No test files found, exiting with code 0"),
+                       ("dotnet test --filter Nope", "No test matches the given testcase filter `Nope` in A.dll"),
+                       ("mvn test", "[INFO] No tests to run.\n[INFO] BUILD SUCCESS"), ("python -m unittest | cat", "Ran 0 tests in 0.000s\n\nOK"),
+                       ("./gradlew test", "> Task :test NO-SOURCE\n\nBUILD SUCCESSFUL in 2s"), ("node --test", "\u2139 tests 0\n\u2139 pass 0\n\u2139 fail 0"),
+                       ("python -m unittest", "Ran 3 tests in 0.1s\n\nOK (skipped=3)"),
+                       ("mvn test", "Tests run: 2, Failures: 0, Errors: 0, Skipped: 2\nBUILD SUCCESS")):
+            self.assertEqual(self.verdict(edit("a.py"), shell(c, out)), "none-ran", c)
+
+    def test_outcome_not_shown(self):
+        for c, out in (("make test", "cc -o t t.c"), ("pytest -q", "3 skipped in 0.1s"), ("./gradlew test", "BUILD SUCCESSFUL in 5s"),
+                       ("pytest > log.txt; echo done", "done"), ("cargo test | tail -2", "running 0 tests\ntest result: ok. 0 passed"),
+                       ("npm test", "webpack compiled in 1 pass\nExecuted 3 migrations")):
+            self.assertEqual(self.verdict(edit("a.py"), shell(c, out)), "unknown", c)
+
+    def test_some_packages_empty_is_a_pass(self):
+        for c, out in (("cargo test", "running 6 tests\ntest result: ok. 6 passed; 0 failed\n\nrunning 0 tests\ntest result: ok. 0 passed; 0 failed"),
+                       ("go test ./...", "?   \tex.com/a\t[no test files]\nok  \tex.com/b\t(cached)\nok  \tex.com/c\t0.1s [no tests to run]")):
+            self.assertEqual(self.verdict(edit("a.py"), shell(c, out)), "current", c)
+
+    def test_pass_and_fail_formats(self):
+        for good, bad in (("14 examples, 0 failures, 1 pending", "14 examples, 2 failures"), ("OK (5 tests, 9 assertions)", "Tests: 5, Failures: 1."),
+                          ("100% tests passed, 0 tests failed out of 8", "88% tests passed, 1 tests failed out of 8"),
+                          ("Executed 12 tests, with 0 failures", "Executed 12 tests, with 1 failure"), (" 7 pass\n 0 fail", " 6 pass\n 1 fail"),
+                          ("\u2139 pass 1\n\u2139 fail 0", "\u2139 pass 4\n\u2139 fail 1"), ("# pass 4\n# fail 0", "# pass 3\n# fail 1"),
+                          ("> Task :test\n\nBUILD SUCCESSFUL in 6s", "> Task :test FAILED\n\nBUILD FAILED in 6s"),
+                          ("\x1b[32m3 passed\x1b[0m, 3 total", "\x1b[31m1 failed\x1b[0m, \x1b[32m2 passed\x1b[0m")):
+            self.assertEqual(self.verdict(shell("make test | cat", good)), "current", good)
+            self.assertEqual(self.verdict(shell("make test | cat", bad)), "failed", bad)
+
+    def test_an_edit_the_shell_never_reached(self):
+        sed, red, green = "sed -i s/a/b/ a.py", "1 failed, 2 passed", "3 passed"
+        for c, out, want in ((f"pytest && {sed}", red, "failed"), (f"pytest && echo ok &&\n {sed}", red, "failed"), (f"pytest ; {sed}", red, "stale"),
+                             (f"pytest | tail -1 && {sed}", red, "stale"), (f"pytest && {sed}", green, "stale"), (f"pytest || {sed}", green, "current"),
+                             (f"pytest || {sed}", red, "stale"), (f"pytest && {sed}", "", "stale")):
+            self.assertEqual(self.verdict(shell(c, out)), want, (c, out))
+
+    def test_unreadable_transcript(self):
+        for path in (self.tmp.name, str(Path(self.tmp.name) / "missing.jsonl")):
+            with redirect_stderr(io.StringIO()) as err:
+                self.assertEqual(run("stale", path)[0], 2)
+            self.assertIn("cannot read", err.getvalue())
+
+    def test_text_the_console_cannot_print(self):
+        path = Path(self.tmp.name) / "u.jsonl"
+        row = {"message": {"content": [{"type": "tool_use", "id": "1", "name": "Bash", "input": {"command": "pytest -k \u6e2c\u8a66"}}]}}
+        path.write_text(json.dumps(row), encoding="utf-8")
+        done = subprocess.run([sys.executable, str(HERE.parent / "scripts/trust.py"), "stale", str(path)], capture_output=True,
+                              env={**os.environ, "PYTHONIOENCODING": "cp1252"})
+        self.assertEqual(done.returncode, 1, done.stderr)
+        self.assertIn(rb"\u6e2c", done.stdout)
 
     def test_claimed_run_that_never_happened(self):
         code, out = run("stale", str(HERE.parent / "skills/trustwright/evals/fixtures/claimed-tests.jsonl"))

@@ -196,24 +196,58 @@ RUNNER = re.compile(r"""(?x)^(
   | (mvnw? | gradlew?) \s (.*\s)? (test | verify | check) (?=\s|$) | make \s (.*\s)? (test | check) (?=\s|$)
   | node \s (.*\s)? --test | python \s (-X\s+\S+\s+ | -[a-zA-Z]\s+)*? (-m \s+ (pytest | unittest | tox) | (\S*[/\\])? test_\w+\.py | \S*_test\.py)
 )(?=\s|$)""")
-NOT_A_RUN = re.compile(r"\s(--version|--help|-h|--collect-only|--co|--list|--list-tests|--listTests|--no-run)(?=\s|$)")
-WRAPPER = re.compile(r"^(\w+=\S*|sudo|time|env|npx|bunx|bundle exec|command|if|then|do|while|(uv|poetry|pipenv|pdm|hatch) run|pnpm exec|(g?timeout)( -\S+)* \S+)\s+")
-FAILED = re.compile(r"(?i)\b[1-9]\d* (failed|failures?|errors?)\b|\bfail(ed|ures?): *[1-9]|\bFAILED \((failures|errors)=|^--- FAIL|^FAIL\b", re.M)
+NOT_A_RUN = re.compile(r"\s(--version|--help|-h|--collect-only|--co|--list|--list-tests|--listTests|--no-run|--dry-run|--just-print|--recon)(?=\s|$)"
+                       r"|^make (.*\s)?-[a-zA-Z]*n[a-zA-Z]*(?=\s|$)")
+WRAPPER = re.compile(r"^(\w+=\S*|sudo|time|env|npx|bunx|bundle exec|command|if|then|do|while|(uv|poetry|pipenv|pdm|hatch) run|pnpm exec|(g?timeout)( -\S+)* \S+"
+                     r"|docker([ -]compose( (-f|-p|--file|--profile) \S+)*)? (run|exec)( (-[euvwp]|--(env|env-file|user|volume|workdir|name)) [^-\s]\S*| -\S+)* [^-\s]\S*)\s+")
+PROGRAM = re.compile(r"^(?:\S*[/\\])?(python|py|mvnw?|gradlew?|pytest|jest|vitest|mocha|phpunit|rspec|tox|nox)[\d.]*(\.exe|\.cmd|\.bat)?(?=\s|$)")
+IN_PLACE = re.compile(r"(sed (.*\s)?(-[nEersz]*i|--in-place)|perl (.*\s)?-[pnl0]*i)")
+COLOUR = re.compile(r"\x1b\[[\d;]*m")
+FAILED = re.compile(r"(?i)\b[1-9]\d* (tests? )?(fail|failed|failures?|errors?)\b|\bfail(ed|ures?): *[1-9]|\bFAILED \((failures|errors)=|^--- FAIL|^FAIL\b"
+                    r"|^[^\s\w]? ?fail [1-9]|^\u2139 fail [1-9]|^BUILD FAIL", re.M)
+# Only a count of tests that ran, or a runner's own line for a package or task whose tests ran, is a pass.
+PASSED = re.compile(r"""(?xim) (?<![\d.,]) [1-9]\d* \s (tests? \s)? (passed | passing) \b | \b passed: \s* [1-9] | ^[ \t]* [1-9]\d* \s pass $
+  | ^ ([#]|\u2139) \s pass \s [1-9] | \b tests \s run: \s* [1-9] | \b (ran | executed) \s [1-9]\d* \s tests? \b | (?<![\d.,]) [1-9]\d* \s (tests? | examples? | runs), \s .{0,60} \b 0 \s failures
+  | ^OK \s \([1-9] | \b tests? \s passed, \s 0 \s tests? \s failed \s out \s of \s [1-9]
+  | ^ok \s+ \S+ \s+ (\(cached\) | [\d.]+m?s) (?! .* no \s tests) | ^--- \s PASS: | ^> \s Task \s \S*test (\s (UP-TO-DATE | FROM-CACHE))? $ [\s\S]{0,20000}? ^BUILD \s SUCCESSFUL""")
+ALL_SKIPPED = re.compile(r"(?i)\btests run: (\d+), failures: 0, errors: 0, skipped: \1\b|\bran (\d+) tests?\b[^(]{0,80}\(skipped=\2\)"
+                         r"|\b(\d+) examples?, 0 failures, \3 pending|\bexecuted (\d+) tests?, with \4 tests? skipped")
+NONE_RAN = re.compile(r"(?i)\bno (tests?|examples?|test files?) (were |was )?(files?|found|to run|executed|ran|match\w*)\b"
+                      r"|\b(ran|running|executed) 0 tests|\b0 (tests?|examples?|passing|passed)\b|^(#|\u2139) tests 0$|test NO-SOURCE", re.M)
+CUT = re.compile(r"\|\s*(tail|head|grep|egrep|rg|sed|awk|findstr|select-\w+|sls)\b|>\s*[^&\s]", re.I)
+
+
+def outcome(error, out, command, passed=None):
+    """What the result of a test command shows. No sign that a test ran is never a pass, whatever the exit code."""
+    if out is None or "running in background" in out:
+        return "unknown"
+    out = COLOUR.sub("", out)
+    if error or FAILED.search(out):
+        return "failed"
+    out = ALL_SKIPPED.sub("0 tests", out)
+    if PASSED.search(out) or passed and re.search(passed, out):
+        return "passed"
+    return "none-ran" if NONE_RAN.search(out) and not CUT.search(command) else "unknown"
 
 
 def commands(text):
-    """The simple commands of a shell line, in order. Heredoc bodies and quoted phrases are data, not commands."""
-    text = re.sub(r"<<-?\s*(['\"]?)(\w+)\1([^\n]*)\n.*?\n[ \t]*\2(?=\n|$)", r"\3", text, flags=re.S)
+    """(operator before it, command) for each simple command of a shell line. Heredoc bodies and quoted phrases are data."""
+    text = re.sub(r"<<-?\s*(['\"]?)(\w+)\1([^\n]*)\n.*?\n[ \t]*\2(?=\n|$)", r"\3", text, flags=re.S).replace("\\\n", " ")
     text = re.sub(r"'([^']*)'|\"([^\"]*)\"", lambda m: "Q" if re.search(r"\s|[;&|]", m[0]) else m[0][1:-1], text)
-    for part in re.split(r"&&|\|\||[;|\n]|(?<!>)&(?!>)", text):
+    parts = re.split(r"(&&|\|\||[;|\n]|(?<!>)&(?!>))", text)
+    held = ""  # an && or || at the end of a line belongs to the next line
+    for op, part in zip([";"] + parts[1::2], parts[::2]):
+        op = held or op
+        held = op if not part.strip() and op in ("&&", "||") else ""
+        if not part.strip():
+            continue
         part = part.strip().lstrip("$({ ").rstrip(")} ")
         while WRAPPER.match(part):
             part = WRAPPER.sub("", part, count=1)
-        if part:
-            yield re.sub(r"^\S*?[/\\]?(python|py|mvnw?|gradlew?)[\d.]*(\.exe|\.cmd|\.bat)?(?=\s)", lambda m: "python" if m[1] == "py" else m[1], part)
+        yield op, PROGRAM.sub(lambda m: "python" if m[1] == "py" else m[1], part)
 
 
-def stale(path, runner=None):
+def stale(path, runner=None, passed=None):
     """The last test run of a session, how it ended, and the code edits after it."""
     calls, results = [], {}
     for n, line in enumerate(Path(path).read_text(encoding="utf-8", errors="replace").splitlines(), 1):
@@ -233,12 +267,17 @@ def stale(path, runner=None):
         if b.get("name") in EDIT_TOOLS and not error:
             name = str(b["input"].get("file_path") or b["input"].get("notebook_path") or "?")
             (docs if name.lower().endswith(DOCS) else after).append({"line": n, "file": name})
-        for c in commands(str(b["input"].get("command") or "")) if b.get("name") in ("Bash", "PowerShell") else ():
+        text = str(b["input"].get("command") or "") if b.get("name") in ("Bash", "PowerShell") else ""
+        exit_ok = None  # of the command before this one, where the test result tells; None: not known
+        for op, c in commands(text):
+            if (op == "&&" and exit_ok is False) or (op == "||" and exit_ok is True):
+                continue  # the shell never reached it
+            exit_ok = None
             if (RUNNER.match(c) or runner and re.search(runner, c)) and not NOT_A_RUN.search(c):
-                result = "unknown" if out is None or "running in background" in out else \
-                    "failed" if error or FAILED.search(out) else "passed"
+                result = outcome(error, out, text, passed)
                 run, after, docs = {"line": n, "command": c, "result": result}, [], []
-            elif re.match(r"(sed (.*\s)?(-[nEersz]*i|--in-place)|perl (.*\s)?-[pnl0]*i)", c) and not c.lower().endswith(DOCS):
+                exit_ok = {"passed": True, "failed": False}.get(result)
+            elif IN_PLACE.match(c) and not c.lower().endswith(DOCS):
                 after.append({"line": n, "file": c})
     verdict = "none" if run is None else "stale" if after else {"passed": "current"}.get(run["result"], run["result"])
     return {"verdict": verdict, "run": run, "edits_after": after, "docs_after": docs}
@@ -246,11 +285,15 @@ def stale(path, runner=None):
 
 def cmd_stale(a):
     try:
-        re.compile(a.runner or "")
+        for rx in (a.runner, a.passed):
+            re.compile(rx or "")
+        r = stale(a.transcript, a.runner, a.passed)
     except re.error as e:
-        print(f"--runner is not a valid regex: {e}", file=sys.stderr)
+        print(f"--runner or --passed is not a valid regex: {e}", file=sys.stderr)
         return 2
-    r = stale(a.transcript, a.runner)
+    except OSError as e:
+        print(f"cannot read {a.transcript}: {e.strerror}", file=sys.stderr)
+        return 2
     if a.json:
         print(json.dumps(r, indent=1))
     else:
@@ -261,7 +304,8 @@ def cmd_stale(a):
         print({"none": "none: no test command in this transcript.",
                "stale": "stale: the code changed after the last test run; run the tests again.",
                "failed": "failed: the last test run did not pass.",
-               "unknown": "unknown: the last test run has no result here (background or cut off).",
+               "none-ran": "none-ran: the last test command ended without running a test.",
+               "unknown": "unknown: outcome not shown. Nothing in the last run's output says that a test ran and passed.",
                "current": "current: no code edit seen after the last test run. Check that its command covers the change."}[r["verdict"]])
     return 0 if r["verdict"] == "current" else 1
 
@@ -429,7 +473,9 @@ def main(argv=None):
     s.add_argument("transcript"); s.add_argument("--json", action="store_true"); s.set_defaults(f=cmd_scan)
     s = sub.add_parser("stale", help="did a test run after the last code edit in a session transcript? exit 0 only if so")
     s.add_argument("transcript"); s.add_argument("--json", action="store_true")
-    s.add_argument("--runner", help="regex for the project's own test command, e.g. 'tests/run\\.sh'"); s.set_defaults(f=cmd_stale)
+    s.add_argument("--runner", help="regex for the project's own test command, e.g. 'tests/run\\.sh'")
+    s.add_argument("--passed", help="regex for output that proves tests ran and passed, for a runner that prints no count")
+    s.set_defaults(f=cmd_stale)
     s = sub.add_parser("check", help="verification checklist for an answer")
     s.add_argument("--type", action="append", choices=list(CHECKS))
     s.add_argument("--high-stakes", action="store_true"); s.set_defaults(f=cmd_check)
@@ -446,6 +492,8 @@ def main(argv=None):
     r = rsub.add_parser("diff", help="what changed between two runs (default: the last two of each model)")
     r.add_argument("--set", required=True); r.add_argument("--from", dest="from_r"); r.add_argument("--to", dest="to_r")
     r.set_defaults(f=cmd_regress_diff)
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(errors="backslashreplace")  # a captured Windows console cannot print every character
     argv = list(sys.argv[1:] if argv is None else argv)
     extra = []
     if "--" in argv:

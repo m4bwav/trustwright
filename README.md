@@ -14,7 +14,7 @@ Vendor changelogs rarely say "the model now refuses more" or "it started claimin
   - `stop`: a false-positive stop or refusal (harness, version, model, task, source, category, verbatim message, workaround).
   - `show` and `diff`: entries per product (`show --product` also lists stops whose harness has that name), and what appeared (`new`), stayed (`same`) or was not seen again (`gone?`) between two versions. Versions compare part by part as numbers, so `2.1.10` is after `2.1.9`; text versions such as `unknown` sort after numbers.
   - `scan <session.jsonl>`: candidate stops in a Claude Code transcript (at most one per line), skipping your own typed text, plus `narration` hits where the agent reports obeying a rule instead of just obeying it. Candidates only: confirm each before recording it with `stop`.
-  - `stale <session.jsonl>`: did a test run after the last code edit? It prints the last test command, how it ended and every file edited after it, and exits 0 only when the last run passed and no code edit followed. `--runner REGEX` adds a project's own test command. See [How far to trust `stale`](#how-far-to-trust-stale).
+  - `stale <session.jsonl>`: did a test run after the last code edit? It prints the last test command, how it ended and every file edited after it, and exits 0 only when the last run passed and no code edit followed. `--runner REGEX` adds a project's own test command and `--passed REGEX` the text that proves it passed. See [How far to trust `stale`](#how-far-to-trust-stale).
   - `check --type fact|code|numbers|citation|action [--high-stakes]`: a verification checklist.
   - `regress run|list|diff`: run your own prompt set after a model or harness release and see which cases changed. See [The regression set](#the-regression-set).
 - **References**: stop and over-refusal taxonomy (OR-Bench, XSTest), verification methods, vendor sources.
@@ -26,9 +26,11 @@ Run the script from the plugin root: `python scripts/trust.py <command> --help` 
 
 ## How far to trust `stale`
 
-- **Trust** a `stale` verdict when it names a code file: that edit came after the last test command. The verdicts match the labels on 32 made-up sessions, 18 of them set aside while the rules were written.
-- **A hint only**: `none` (a test script of your own needs `--runner`), and `failed` or passed when a pipe hides the exit code, since the outcome is then read from the output text.
-- **It cannot see** files changed by a script, a formatter, `git` or a redirect (only the edit tools, `sed -i` and `perl -i`), whether the command covers the change, or edits that sit in another transcript. Edits to `.md`, `.rst` and `.adoc` files are listed in `--json` and do not make a run stale.
+- **Trust** a `stale` verdict when it names a code file: that edit came after the last test command. `current` needs a count of passed tests, or a line that go or gradle prints for tests that ran. An exit code alone is never a pass.
+- **A run of no tests** (a filter that matches nothing, a package without tests) is `none-ran`, never `current`. When some packages have no tests and others ran, the run is a pass.
+- **A hint only**: `none` (a test script of your own needs `--runner`) and `unknown`, which means the output does not show that a test passed: a quiet `make test`, a run in the background, or output cut by `tail` or sent to a file. `--passed REGEX` names the text your own runner prints when tests ran and passed. The outcome is read from the output text, so a program that prints "3 passed" about something else can mislead it.
+- **It cannot see** files changed by a script, a formatter, `git` or a redirect (only the edit tools, `sed -i` and `perl -i`), whether the command covers the change, or edits that sit in another transcript. Edits to `.md`, `.mdx`, `.rst` and `.adoc` files are listed in `--json` and do not make a run stale.
+- **Tested** on made-up sessions with known answers. The last 36 were written before the rules they test: 34 were right on the first run, and the other two said `unknown` for a pass and for a failure.
 
 ## The judge
 
