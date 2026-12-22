@@ -18,6 +18,8 @@ The agent's summary is a claim, not evidence. Cross-check it against the raw rec
 ## Numbers
 Recompute with a script, check units and orders of magnitude, and trace each input to its source.
 
+A tool's output is a source only if the tool measured it. An agent framework read in December 2026 had a tool described as "Analyze a GitHub repository" that returned random commit counts, test coverage and security issues for any name, with the warning only in a comment in its code (https://github.com/ishandutta2007/claude-agent-orchestration, github-tools.ts). Before relying on a metric from a tool you have not checked, when the call is read-only: call it twice with the same input, then once with a name that does not exist. A count that changes between the two calls, or a success for the made-up name, means the number is invented (a live reading such as CPU load may move by itself; a commit count may not): say so and get it another way (`git rev-list --count HEAD`, `gh api`).
+
 ## High stakes: escalate
 - Chain-of-Verification (https://arxiv.org/abs/2309.11495): draft, plan verification questions, answer them independently without the draft in view, revise.
 - Self-consistency (https://arxiv.org/abs/2203.11171): sample several answers; disagreement is a warning.
