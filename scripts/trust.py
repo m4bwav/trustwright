@@ -34,7 +34,9 @@ CHECKS = {
              "Look for a claim with no tool call behind it in the log (stated, never fetched)."],
     "code": ["Run it, or run its tests; 'should work' is not a result.",
              "Check every API, flag and package named exists in the installed version.",
-             "Diff what changed against what the answer says changed."],
+             "Diff what changed against what the answer says changed.",
+             "Read the result line itself (passed, failed, skipped) and the diff of the tests: a check that was weakened or "
+             "deleted passes too."],
     "numbers": ["Recompute each number from its inputs with a script.",
                 "Check units and orders of magnitude.",
                 "Match each number to the tool output it came from.",

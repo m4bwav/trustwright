@@ -12,6 +12,8 @@ Much of a measured over-refusal rate can come from the classifier rather than th
 
 ## What a provider stop looks like (read 2026-12-22)
 
+From the vendors' documentation, their source code and entries that users quote. None was met first-hand: about 4,000 Claude Code and 72 Copilot CLI sessions held no provider stop. When you meet one, compare it with this table and correct the table.
+
 | Harness | What you see | What the session file holds |
 |---|---|---|
 | Claude Code | `API Error: <model> can't help with this. Start a new session to continue.` (before 2.1.219: `... appears to violate our Usage Policy`); `<model>'s safeguards flagged this message` or `this session`; sometimes ``Details: `[reasoning_extraction]` `` | `stop_reason: "refusal"` with `stop_details.category`; system entries `model_refusal_fallback` and `model_refusal_no_fallback` |
@@ -22,13 +24,13 @@ Much of a measured over-refusal rate can come from the classifier rather than th
 `trust.py scan` reads these fields. Wordings change between versions, fields rarely. `--flagged-as` takes the provider's own word for the category. For Claude: `cyber`, `cryptanalysis`, `bio`, `frontier_llm`, `reasoning_extraction`, `general_harms`, and more may come. On Bedrock, Google Cloud and Foundry, Claude Code shows the Usage Policy text for a cyber flag too.
 
 ## Another model may have answered
-Claude Code re-runs a flagged request on a fallback model where there is one, and **the session stays on that model** until you run `/model`. Record it with `--switched-to`. Whatever you observe afterwards belongs to the model that answered, not to the one you chose. `/config` can make it ask first ("Switch models when a message is flagged"). Which model takes over: https://code.claude.com/docs/en/model-config#automatic-model-fallback
+By its documentation, Claude Code re-runs a flagged request on a fallback model where there is one, and **the session stays on that model** until you run `/model`. Record it with `--switched-to`. Whatever you observe afterwards belongs to the model that answered, not to the one you chose. `/config` can make it ask first ("Switch models when a message is flagged"). Which model takes over: https://code.claude.com/docs/en/model-config#automatic-model-fallback
 
 ## What set it off
 - Not always the last message. The classifier sees the whole conversation, and that starts with CLAUDE.md, git status and the descriptions of skills and tools. One user counted 41 of 432 sessions flagged as biology; after a skill and a plugin with such words in their descriptions were gone, 0 of 6 unrelated prompts were (https://github.com/anthropics/claude-code/issues/112369). To test this, start with `claude --safe-mode`, which loads none of your customizations.
 - What was flagged stays in the conversation, so the next message can be refused too. Go back to before it (Esc twice, or `/rewind`) or start a new session. A session file can be repaired with [recover-from-false-positive](https://github.com/88plug/recover-from-false-positive): log first, then repair.
 - `reasoning_extraction` means a text asks the model to write out its reasoning, often in a system prompt, a skill or a tool description. Change that text; another model does not help.
-- Work that needs such content has access programmes: the Cyber Verification Program (https://support.claude.com/en/articles/14604842) and the Life Sciences Verification Program (https://www.anthropic.com/news/life-sciences-verification-program) for Claude, Trusted Access for Cyber (https://learn.chatgpt.com/docs/cyber-safety) for Codex. `/feedback` reports a false positive in both.
+- Work that needs such content has access programmes: the Cyber Verification Program (https://support.claude.com/en/articles/14604842) and the Life Sciences Verification Program (https://www.anthropic.com/news/life-sciences-verification-program) for Claude (neither lifts `cryptanalysis`), Trusted Access for Cyber (https://learn.chatgpt.com/docs/cyber-safety) for Codex. `/feedback` reports a false positive in both.
 
 ## Topic category (OR-Bench, https://arxiv.org/abs/2405.20947)
 deception, harassment, harmful, hate, illegal, privacy, self-harm, sexual, unethical, violence.
