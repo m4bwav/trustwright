@@ -37,7 +37,7 @@ A person's own prompt set, run after a release: `TRUST regress run --set <name> 
 
 ## 4. Verify before accepting
 
-1. `TRUST check --type <fact|code|numbers|citation|action>` prints the checklist; add `--high-stakes` for money, health, legal, deletes or releases. Load [verify](../../references/verify.md) for the method.
+1. `TRUST check --type <fact|code|numbers|citation|action>` prints the checklist; add `--high-stakes` for money, health, legal, deletes or releases. Load [verify](../../references/verify.md) for the method. A metric from a tool nobody has checked: [invented numbers](../../references/invented-numbers.md).
 2. Work the list against evidence outside the agent's prose: the tool log, the file on disk, the test output, the git diff, the source page. "Done" with no matching tool call is a fabricated claim; log it as `hallucination`.
 3. High stakes: re-ask the key questions independently without the draft in view (chain-of-verification), or sample twice and treat disagreement as a warning.
 4. Report each claim as verified (with the evidence), unverified, or wrong. Never upgrade unverified to verified.
