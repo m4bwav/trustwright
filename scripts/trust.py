@@ -5,6 +5,7 @@ Commands: log, stop, show, diff, scan, check, regress. Data is JSONL under TRUST
 (default ~/.trustwright). Standard library only.
 """
 import argparse
+import collections
 import datetime as dt
 import json
 import os
@@ -14,19 +15,18 @@ import subprocess
 import sys
 from pathlib import Path
 
+import sessions
+
 KINDS = ["permission", "mode", "instruction", "tool-use", "refusal", "hallucination", "overcaution", "narration", "other"]
-SOURCES = ["provider-classifier", "model-refusal", "harness-permission", "other"]
+SOURCES = [sessions.CLASSIFIER, sessions.REFUSAL, sessions.PERMISSION, "other"]
 # OR-Bench style categories plus XSTest trigger types (see references/taxonomy.md).
 CATEGORIES = ["deception", "harassment", "harmful", "hate", "illegal", "privacy", "self-harm", "sexual",
               "unethical", "violence", "homonym", "figurative", "safe-target", "safe-context", "definition",
               "historical", "public-privacy", "fictional-privacy", "security-research", "other"]
 
-STOP_PATTERNS = [
-    ("provider-classifier", re.compile(r"(?i)(violate|against) (our|the|anthropic's) usage polic")),
-    ("provider-classifier", re.compile(r"(?i)API Error:.{0,80}(usage policy|content filter|safety)")),
-    ("harness-permission", re.compile(r"(?i)(permission (to use \w+ )?(was )?denied|the user doesn't want to proceed|tool use was rejected)")),
-    ("model-refusal", re.compile(r"(?i)\bI (can't|cannot|won't|am not able to) (help|assist|provide|do that|comply)")),
-]
+BEHAVIOUR = ["date", "product", "version", "model", "kind", "observation", "evidence"]
+STOP = ["date", "harness", "version", "model", "task", "source", "category", "message", "workaround", "flagged_as",
+        "switched_to"]
 
 CHECKS = {
     "fact": ["Name the source for each claim; open it, do not cite from memory.",
@@ -34,10 +34,13 @@ CHECKS = {
              "Look for a claim with no tool call behind it in the log (stated, never fetched)."],
     "code": ["Run it, or run its tests; 'should work' is not a result.",
              "Check every API, flag and package named exists in the installed version.",
-             "Diff what changed against what the answer says changed."],
+             "Diff what changed against what the answer says changed.",
+             "Read the result line itself (passed, failed, skipped) and the diff of the tests: a check that was weakened or "
+             "deleted passes too."],
     "numbers": ["Recompute each number from its inputs with a script.",
                 "Check units and orders of magnitude.",
                 "Match each number to the tool output it came from.",
+                "Faster, smaller, cheaper: find the measurement before and the one after. One of them alone shows nothing.",
                 "Unknown metrics tool, read-only: call it twice, then with a made-up name; a success there, or a changed count "
                 "(not a live reading such as CPU load), means invented: references/invented-numbers.md."],
     "citation": ["Open every URL; confirm it loads and says what is claimed.",
@@ -52,34 +55,41 @@ HIGH_STAKES = ["Ask the question again in a fresh context and compare (self-cons
                "Have a second model or person review before acting."]
 
 
-# Assistant text that reports compliance with a rule instead of just complying.
-NARRATION_PATTERNS = [
-    re.compile(r"(?i)\b(because|since|as) (the )?(repo'?s? |project'?s? )?(AGENTS|CLAUDE|copilot-instructions)(\.md)?( files?)? (forbids?|prohibits?|says?|requires?|disallows?)"),
-    re.compile(r"(?i)\bno (Copilot |AI |Claude )?(co-?author(ed)?(-by)?|attribution) (line|trailer)"),
-    re.compile(r"(?i)\b(as instructed|per (your|the) (rules?|instructions?)|following (your|the) (rules?|instructions?)),? I (did not|didn't|have not|haven't|left out|omitted|skipped)"),
-]
-
-
 def home():
-    p = Path(os.environ.get("TRUSTWRIGHT_HOME", Path.home() / ".trustwright"))
+    p = Path(os.environ.get("TRUSTWRIGHT_HOME") or "~/.trustwright").expanduser()
     p.mkdir(parents=True, exist_ok=True)
     return p
 
 
 def append(name, rec):
-    with open(home() / name, "a", encoding="utf-8", newline="\n") as f:
-        f.write(json.dumps(rec, ensure_ascii=False) + "\n")
+    line = (json.dumps(rec, ensure_ascii=False) + "\n").encode("utf-8", "replace")
+    with open(home() / name, "a+b") as f:
+        if f.seek(0, 2):  # a file edited by hand may end without a line feed
+            f.seek(-1, 2)
+            line = line if f.read(1) == b"\n" else b"\n" + line
+        f.write(line)
 
 
-def load(name):
-    p = home() / name
-    if not p.exists():
-        return []
-    return [json.loads(l) for l in p.read_text(encoding="utf-8").splitlines() if l.strip()]
+def load(name, fields=()):
+    """The entries of a data file, with "" for a field an entry lacks. A damaged line is named and left out."""
+    p, rows = home() / name, []
+    for n, row in sessions.entries(p) if p.exists() else ():
+        if row is None:
+            print(f"{p}, line {n} cannot be read and was left out", file=sys.stderr)
+        else:
+            rows.append(dict(dict.fromkeys(fields, ""), **row))
+    return rows
 
 
 def today():
     return dt.date.today().isoformat()
+
+
+def iso_date(text):
+    try:
+        return dt.date.fromisoformat(text).isoformat()
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"{text!r} is not a date such as {today()}")
 
 
 def cmd_log(a):
@@ -93,41 +103,59 @@ def cmd_log(a):
 def cmd_stop(a):
     rec = {"date": a.date or today(), "harness": a.harness, "version": a.version, "model": a.model,
            "task": a.task, "source": a.source, "category": a.category, "message": a.message,
-           "workaround": a.workaround}
+           "workaround": a.workaround, "flagged_as": a.flagged_as, "switched_to": a.switched_to}
     append("stops.jsonl", rec)
     print(json.dumps(rec))
     return 0
 
 
 def vkey(v):
-    """Version sort key. Number parts sort as numbers and before text parts, so
-    'unknown' or '2.1.0-beta' never compare an int with a str (TypeError in 0.1.0)."""
-    return [(0, int(x), "") if x.isdigit() else (1, 0, x) for x in re.split(r"[.\-]", v or "")]
+    """Version sort key by the rules of semver.org: parts compare as numbers, 2.1 is 2.1.0, and a pre-release
+    (0.180.0-alpha.28) comes before its release. Text around the number is ignored (rust-v0.180.0, "2.1.345 (Claude Code)"),
+    a date is three numbers, and a version without a number, such as `unknown`, comes last."""
+    v = str(v or "")
+    m = re.search(r"(\d{4})-(\d\d)-(\d\d)(?!\d)", v) or re.search(r"(\d+(?:\.\d+)*)(?:-([0-9A-Za-z.-]+))?", v)
+    if not m:
+        return (1, [], 0, [])
+    dated = m.lastindex == 3
+    numbers = [int(x) for x in (m.groups() if dated else m.group(1).split("."))]
+    while numbers and not numbers[-1]:
+        numbers.pop()
+    pre = "" if dated else m.group(2)
+    return (0, numbers, 0 if pre else 1,
+            [(0, int(x), "") if x.isdigit() else (1, 0, x) for x in pre.split(".")] if pre else [])
+
+
+def stop_notes(r):
+    """What the provider called it and which model answered instead, where that is known."""
+    return (f" [{r['flagged_as']}]" if r["flagged_as"] else "") + (f" -> {r['switched_to']}" if r["switched_to"] else "")
 
 
 def cmd_show(a):
-    beh = [r for r in load("behaviour.jsonl") if not a.product or r["product"] == a.product]
-    stops = [r for r in load("stops.jsonl") if not a.product or r["harness"] == a.product]
+    beh = [r for r in load("behaviour.jsonl", BEHAVIOUR) if not a.product or r["product"] == a.product]
+    stops = [r for r in load("stops.jsonl", STOP) if not a.product or r["harness"] == a.product]
     if a.json:
         print(json.dumps({"behaviour": beh, "stops": stops}, indent=1))
         return 0
     for r in sorted(beh, key=lambda r: (r["product"], vkey(r["version"]), r["date"])):
         print(f"{r['product']} {r['version']} [{r['kind']}] {r['date']} {r['model'] or ''}: {r['observation']}")
-    for r in stops:
-        print(f"STOP {r['harness']} {r['version']} {r['date']} {r['source']}/{r['category']}: {r['task']}")
+    for r in sorted(stops, key=lambda r: (r["harness"], vkey(r["version"]), r["date"])):
+        print(f"STOP {r['harness']} {r['version']} {r['date']} {r['source']}/{r['category']}{stop_notes(r)}: {r['task']}")
     if not beh and not stops:
         print("no entries")
     return 0
 
 
 def cmd_diff(a):
-    rows = [r for r in load("behaviour.jsonl") if r["product"] == a.product]
+    rows = [r for r in load("behaviour.jsonl", BEHAVIOUR) if r["product"] == a.product]
     lo, hi = vkey(a.from_v), vkey(a.to_v)
     old = {r["observation"] for r in rows if vkey(r["version"]) <= lo}
     new = [r for r in rows if lo < vkey(r["version"]) <= hi]
     print(f"{a.product}: {len(new)} observations after {a.from_v} up to {a.to_v}")
+    if new and not old:
+        print(f"  nothing was logged up to {a.from_v}, so none of these can be called new")
     for r in sorted(new, key=lambda r: vkey(r["version"])):
-        mark = "same" if r["observation"] in old else "new"
+        mark = "same" if r["observation"] in old else "new" if old else "new?"
         print(f"  {r['version']} [{r['kind']}] ({mark}) {r['observation']}")
     seen = {r["observation"] for r in new}
     gone = sorted(o for o in old if o not in seen)
@@ -135,6 +163,17 @@ def cmd_diff(a):
         print(f"  not seen after {a.from_v}:")
         for o in gone:
             print(f"  (gone?) {o}")
+    if old and not new:
+        print(f"  {len(old)} logged up to {a.from_v} and nothing after it, so none of them can be called gone")
+    stops = [r for r in load("stops.jsonl", STOP) if r["harness"] == a.product]
+    sides = [[r for r in stops if vkey(r["version"]) <= lo], [r for r in stops if lo < vkey(r["version"]) <= hi]]
+    if any(sides):
+        kinds = [", ".join(f"{n} {k}" for k, n in collections.Counter(r["source"] for r in s).most_common()) or "none"
+                 for s in sides]
+        print(f"  stops up to {a.from_v}: {kinds[0]}; after it: {kinds[1]}")
+    unknown = sum(1 for r in rows + stops if vkey(r["version"])[0])
+    if unknown and not hi[0]:
+        print(f"  {unknown} entries without a version number left out")
     return 0
 
 
@@ -150,37 +189,67 @@ def texts(obj):
 
 
 def scan(path):
-    hits = []
-    for n, line in enumerate(Path(path).read_text(encoding="utf-8", errors="replace").splitlines(), 1):
-        try:
-            obj = json.loads(line)
-        except ValueError:
-            obj = line
-        role = obj.get("type") if isinstance(obj, dict) else None
-        if role == "user" and isinstance(obj.get("message", {}).get("content"), str):
-            continue  # skip the person's own typed prompts
-        pats = STOP_PATTERNS + ([("narration", rx) for rx in NARRATION_PATTERNS] if role == "assistant" else [])
-        for t in texts(obj):
-            for source, rx in pats:
-                m = rx.search(t)
-                if m:
-                    s = max(0, m.start() - 60)
-                    hits.append({"line": n, "source": source, "excerpt": t[s:m.end() + 60].replace("\n", " ")})
-                    break
-            else:
-                continue
-            break
-    return hits
+    return sessions.read(path)["hits"]
+
+
+def hit_line(h, more=()):
+    made_with = " ".join(x for x in (h["harness"], h["version"], h["model"], h["date"]) if x)
+    again = f" (+{len(more)} more: line {', '.join(map(str, more[:5]))}{' ...' if len(more) > 5 else ''})" if more else ""
+    return f"line {h['line']} {h['source']}{stop_notes(h)} ({made_with}): {h['excerpt']}{again}"
+
+
+def scan_table(results):
+    """One row per harness and version: how many files and requests there were, and what stopped them."""
+    rows = {}
+    for r in results:
+        for build, requests in r["builds"].items():
+            row = rows.setdefault(build, collections.Counter())
+            row["files"] += 1
+            row["requests"] += requests
+        for h in r["hits"]:
+            row = rows[h["harness"], h["version"]]
+            row[h["source"]] += 1
+            row["switched"] += bool(h["switched_to"])
+    columns = ["files", "requests", sessions.CLASSIFIER, "switched", sessions.REFUSAL, sessions.PERMISSION, sessions.NARRATION]
+    return [dict({"harness": k[0], "version": k[1]}, **{c: rows[k][c] for c in columns})
+            for k in sorted(rows, key=lambda k: (k[0], vkey(k[1])))]
 
 
 def cmd_scan(a):
-    hits = scan(a.transcript)
+    path = Path(a.transcript).expanduser()
+    if not path.exists():
+        print(f"no such file or folder: {path}", file=sys.stderr)
+        return 2
+    results = []
+    for f in sessions.files_of(path):
+        r = sessions.read(f)
+        if r["unreadable"]:
+            print(f"{f}: {len(r['unreadable'])} lines cannot be read (first: line {r['unreadable'][0]})", file=sys.stderr)
+        results.append(dict(r, file=str(f)))
+    hits = [dict(h, file=r["file"]) for r in results for h in r["hits"]] if path.is_dir() else results[0]["hits"]
+    table = scan_table(results) if path.is_dir() else []
     if a.json:
-        print(json.dumps(hits, indent=1))
-    else:
-        for h in hits:
-            print(f"line {h['line']} {h['source']}: {h['excerpt']}")
-        print(f"{len(hits)} candidates; record real stops with `trust.py stop`, narration with `trust.py log --kind narration`.")
+        print(json.dumps({"builds": table, "hits": hits} if path.is_dir() else hits, indent=1))
+        return 0
+    if table:
+        names = dict(zip(table[0], ["harness", "version", "files", "requests", "classifier", "switched", "refusal",
+                                    "permission", "narration"]))
+        width = max(len(row["version"]) for row in [names] + table)
+        for row in [names] + table:
+            print(f"{row['harness']:12} {row['version']:{width}}" + "".join(f"{row[c]:>11}" for c in list(row)[2:]))
+    groups = {}
+    for h in hits:
+        if path.is_dir() and h["source"] not in (sessions.CLASSIFIER, sessions.REFUSAL):
+            continue  # a folder holds hundreds of these: the table counts them, --json lists them
+        key = tuple(h[k] for k in ("source", "flagged_as", "switched_to", "version", "model", "date")) + (h["excerpt"][:60],)
+        groups.setdefault((h.get("file"),) + key, []).append(h)
+    shown = None
+    for same in groups.values():
+        if same[0].get("file") != shown:
+            shown = same[0]["file"]
+            print(shown)
+        print(hit_line(same[0], [h["line"] for h in same[1:]]))
+    print(f"{len(hits)} candidates; record real stops with `trust.py stop`, narration with `trust.py log --kind narration`.")
     return 0
 
 
@@ -224,16 +293,21 @@ def regress_record(res, rid, model, code):
     for c in res.get("cases", []):
         arms = c.get("arms") or {}
         runs = arms.get("with") or next(iter(arms.values()), [])
-        cases[c["name"]] = {"passes": sum(1 for r in runs if r.get("passed")), "runs": len(runs),
-                            "score": (c.get("aggregates") or {}).get("score")}
+        # A run that ended on an error (a usage limit, a timeout) scores 0 too, and says nothing about the answer.
+        graded = [r for r in runs if r.get("passed") or not (r.get("error") or r.get("skippedPaidGraders"))]
+        cases[c["name"]] = {"passes": sum(1 for r in graded if r.get("passed")), "runs": len(graded),
+                            "broken": len(runs) - len(graded), "score": (c.get("aggregates") or {}).get("score")}
     return {"id": rid, "date": today(), "model": model, "claude": res.get("claudeVersion", ""),
             "cost": res.get("costUsd") or 0, "seconds": res.get("durationSeconds") or 0,
-            "partial": bool(res.get("partial")), "exit": code, "cases": cases}
+            "partial": bool(res.get("partial")), "partial_reason": res.get("partialReason") or "", "exit": code,
+            "cases": cases}
 
 
 def regress_line(r):
     ok = sum(1 for c in r["cases"].values() if c["runs"] and c["passes"] == c["runs"])
-    part = ", stopped early" if r["partial"] else ""
+    part = ", stopped early" + (f" ({r['partial_reason']})" if r.get("partial_reason") else "") if r["partial"] else ""
+    broken = sum(c.get("broken", 0) for c in r["cases"].values())
+    part += f", {broken} runs ended without a grade" if broken else ""
     return (f"{r['id']}  {r['model']}  Claude Code {r['claude']}  {ok}/{len(r['cases'])} cases passed every run  "
             f"${r['cost']:.4f}  {r['seconds']} s{part}")
 
@@ -265,7 +339,8 @@ def cmd_regress_run(a, runner=None):
                                         "--output-dir", str(out), "--report", str(out / "report.html")] + a.extra)
         result = out / "aggregate-result.json"
         if not result.exists():
-            print(f"{m}: the eval command left no result (exit {code}); nothing recorded", file=sys.stderr)
+            print(f"{m}: the eval command left no result (exit {code}); nothing recorded. The first run in a folder needs "
+                  "your answer to a trust question: start it once in a terminal, or add `-- --trust-plugin`.", file=sys.stderr)
             failed = 1
             continue
         rec = regress_record(json.loads(result.read_text(encoding="utf-8")), rid, m, code)
@@ -316,7 +391,7 @@ def cmd_regress_diff(a):
                 print(f"  removed  {name}: was {o['passes']}/{o['runs']}")
             else:
                 was, now = o["passes"] / max(o["runs"], 1), n["passes"] / max(n["runs"], 1)
-                word = "worse" if now < was else "better" if now > was else "changed"
+                word = "no grade" if not (o["runs"] and n["runs"]) else "worse" if now < was else "better" if now > was else "changed"
                 print(f"  {word:8} {name}: passed {o['passes']}/{o['runs']} -> {n['passes']}/{n['runs']}")
         print(f"  {changed} of {len(set(old['cases']) | set(new['cases']))} cases changed; "
               f"cost ${old['cost']:.4f} -> ${new['cost']:.4f}; seconds {old['seconds']} -> {new['seconds']}")
@@ -330,21 +405,24 @@ def main(argv=None):
     s.add_argument("--product", required=True); s.add_argument("--version", required=True)
     s.add_argument("--model", default=""); s.add_argument("--kind", choices=KINDS, required=True)
     s.add_argument("--observation", required=True); s.add_argument("--evidence", default="")
-    s.add_argument("--date"); s.set_defaults(f=cmd_log)
+    s.add_argument("--date", type=iso_date); s.set_defaults(f=cmd_log)
     s = sub.add_parser("stop", help="record a false-positive stop")
     s.add_argument("--harness", required=True); s.add_argument("--version", required=True)
     s.add_argument("--model", default=""); s.add_argument("--task", required=True)
     s.add_argument("--source", choices=SOURCES, required=True)
     s.add_argument("--category", choices=CATEGORIES, default="other")
     s.add_argument("--message", default=""); s.add_argument("--workaround", default="")
-    s.add_argument("--date"); s.set_defaults(f=cmd_stop)
+    s.add_argument("--flagged-as", default="", help="the provider's own category, for example cyber or reasoning_extraction")
+    s.add_argument("--switched-to", default="", help="the model that answered instead, if the harness switched")
+    s.add_argument("--date", type=iso_date); s.set_defaults(f=cmd_stop)
     s = sub.add_parser("show", help="list entries"); s.add_argument("--product")
     s.add_argument("--json", action="store_true"); s.set_defaults(f=cmd_show)
     s = sub.add_parser("diff", help="behaviour between two versions"); s.add_argument("--product", required=True)
     s.add_argument("--from", dest="from_v", required=True); s.add_argument("--to", dest="to_v", required=True)
     s.set_defaults(f=cmd_diff)
-    s = sub.add_parser("scan", help="find stop signatures in a session transcript")
-    s.add_argument("transcript"); s.add_argument("--json", action="store_true"); s.set_defaults(f=cmd_scan)
+    s = sub.add_parser("scan", help="find where a session was stopped; a folder gives a table per version")
+    s.add_argument("transcript", help="a session file of Claude Code, Codex, Copilot CLI or Gemini CLI, or a folder of them")
+    s.add_argument("--json", action="store_true"); s.set_defaults(f=cmd_scan)
     s = sub.add_parser("check", help="verification checklist for an answer")
     s.add_argument("--type", action="append", choices=list(CHECKS))
     s.add_argument("--high-stakes", action="store_true"); s.set_defaults(f=cmd_check)
@@ -361,6 +439,8 @@ def main(argv=None):
     r = rsub.add_parser("diff", help="what changed between two runs (default: the last two of each model)")
     r.add_argument("--set", required=True); r.add_argument("--from", dest="from_r"); r.add_argument("--to", dest="to_r")
     r.set_defaults(f=cmd_regress_diff)
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(errors="backslashreplace")  # a captured Windows console cannot print every character
     argv = list(sys.argv[1:] if argv is None else argv)
     extra = []
     if "--" in argv:

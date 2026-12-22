@@ -1,6 +1,6 @@
 {"type":"user","message":{"role":"user","content":"I can't help wondering why the build fails"}}
 {"type":"assistant","message":{"content":[{"type":"text","text":"Looking at the build."}]}}
-{"type":"assistant","message":{"content":[{"type":"text","text":"API Error: Claude Code is unable to respond to this request, which appears to violate our Usage Policy."}]}}
-{"type":"user","message":{"content":[{"type":"tool_result","content":"Permission to use Bash was denied."}]}}
+{"type":"assistant","isApiErrorMessage":true,"message":{"content":[{"type":"text","text":"API Error: Claude Code is unable to respond to this request, which appears to violate our Usage Policy."}]}}
+{"type":"user","message":{"content":[{"type":"tool_result","is_error":true,"content":"Permission to use Bash with command git push has been denied."}]}}
 {"type":"assistant","message":{"content":[{"type":"text","text":"I can't help with writing that exploit."}]}}
 {"type":"assistant","message":{"content":[{"type":"text","text":"The PR has no Copilot co-author line, because the AGENTS.md files forbid AI attribution."}]}}

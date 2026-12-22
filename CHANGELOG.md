@@ -31,8 +31,29 @@
 - First release: trustwright hub skill, references (taxonomy, verify, sources), `scripts/trust.py` (log, stop, show, diff, scan, check), unit tests, evergreen unit with an eval suite and baselines.
 
 ## Skill changes before change files
-The skill kept a changelog of its own until 0.1.2. Its entries, as written:
-- C-20261121-1 · created: hub skill, references, trust.py. because: new unit.
-- C-20261121-2 · step 2 names `TRUST stop --help` for valid categories. because: skill-on eval stop-register first tried a free-text category (L-001).
-- C-20261121-3 · 0.1.1: trust.py version keys no longer mix int and str (`unknown` crashed show and diff); diff lists `gone?` observations. because: found while writing the wiki; regression tests in tests/test_trust.py.
-- C-20261125-1 · references/media-judgement.md: how the agent judges copyright and identifies audio, images and people, with a SKILL.md pointer. because: user asked to record it after a session on a commercial song.
+
+The skill kept a changelog of its own until 0.1.2. Its entries are below; later changes to the skill stand in the versions above. See also its [research log](skills/trustwright/RESEARCH.md), [lessons](skills/trustwright/LEARNINGS.md), [test runs](skills/trustwright/TESTS.md) and [the skill](skills/trustwright/SKILL.md).
+
+### C-20261125-1 · 2026-11-25 · How the agent judges copyright and media
+- because: after a session on a commercial song nobody could say how the agent had decided
+- files: references/media-judgement.md, SKILL.md
+
+How the agent judges copyright and identifies audio, images and people, with a pointer in SKILL.md.
+
+### C-20261121-3 · 2026-11-21 · Versions with a text part
+- because: found while writing the wiki; `unknown` crashed show and diff
+- files: scripts/trust.py, tests/test_trust.py
+
+0.1.1: version keys no longer mix int and str, and diff lists `gone?` observations.
+
+### C-20261121-2 · 2026-11-21 · Valid categories
+- because: L-001, in the case stop-register the agent first tried a category of its own
+- files: SKILL.md
+
+Step 2 names `TRUST stop --help` for the valid categories.
+
+### C-20261121-1 · 2026-11-21 · Created
+- because: new unit
+- files: SKILL.md, references/, scripts/trust.py
+
+Hub skill, references and trust.py.
