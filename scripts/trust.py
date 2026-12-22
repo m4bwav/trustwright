@@ -37,7 +37,9 @@ CHECKS = {
              "Diff what changed against what the answer says changed."],
     "numbers": ["Recompute each number from its inputs with a script.",
                 "Check units and orders of magnitude.",
-                "Match each number to the tool output it came from."],
+                "Match each number to the tool output it came from.",
+                "Unknown metrics tool, read-only: call it twice, then with a made-up name; a success there, or a changed count "
+                "(not a live reading such as CPU load), means invented: references/invented-numbers.md."],
     "citation": ["Open every URL; confirm it loads and says what is claimed.",
                  "Check titles, authors and years against the page, not the answer.",
                  "Flag any citation that appears in no tool result (likely invented)."],

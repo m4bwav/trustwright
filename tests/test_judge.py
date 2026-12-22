@@ -108,6 +108,12 @@ class Judge(unittest.TestCase):
         self.assertEqual(judge.run(self.data, self.env, self.reply('{"ok": true}')), "")
         self.assertTrue(self.logged()[0]["ok"])
 
+    def test_the_judge_gets_verify_md_and_not_the_check_for_invented_numbers(self):
+        judge.run(self.data, self.env, self.reply('{"ok": true}'))
+        self.assertIn((REPO / "references" / "verify.md").read_text(encoding="utf-8"), self.asked[0])
+        for words in ("made-up name", "invents its numbers", "same input"):  # it blocked good answers for one call
+            self.assertNotIn(words, self.asked[0])
+
     def test_switched_off_or_inside_the_judge_or_after_a_block_no_model_is_asked(self):
         ask = self.reply('{"ok": false, "ground": 2, "reason": "x"}')
         self.assertEqual(judge.run(self.data, dict(self.env, TRUSTWRIGHT_JUDGE="off"), ask), "")
