@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+## 0.5.0 (2026-12-22)
+- `trust.py scan` reads the structure of a session file and no longer searches its lines for words. It takes a folder too and then prints a table: how many files and requests there were per harness and version, and what stopped them. It reads Claude Code, Codex, Copilot CLI and Gemini CLI, names the provider's own category and the model that took over, and counts one refusal once. Before, it knew Claude Code only and reported every line that quoted a refusal. Reason: over about 4,000 real sessions 0.4.1 named 6,669 candidates, and all 46 provider stops among them were false; now 352 candidates remain. None of those sessions held a real provider stop, so what `scan` looks for there comes from documentation, source code and entries that users quote.
+- `trust.py stop` takes `--flagged-as` (the provider's own category) and `--switched-to` (the model that took over). The taxonomy page says what a stop looks like in each harness and what can set it off; it quoted a text that Claude Code stopped using in 2.1.219. Reason: by its documentation Claude Code goes on with another model after a flag (https://code.claude.com/docs/en/model-config), so what followed was logged under the wrong model.
+- The judge sees the whole turn. The turn starts at the person's last own message; before, a notice that background work had ended counted as the request. The hook waits up to two seconds until the final message is in the transcript, takes the last verdict when the model corrects itself, and logs the Claude Code version and the model it judged. Reason: at 32 % of 400 real stops it had seen only a part of the turn's tool calls, or none, so a checked answer could look unchecked. Its prompt is unchanged, and whether its verdicts get better was not tried.
+- `show` and `diff`: versions sort by the rules of semver.org, `diff` calls nothing new or gone when nothing was logged on one side and counts the stops on both, a damaged line in a data file is named and left out, and `--date` must be a date. Reason: `0.180.0-alpha.28` sorted after `0.180.0`, and one damaged line ended both commands with an error.
+- `trust.py regress` shows a run that ended on an error, such as a usage limit, as ended without a grade. Reason: since 2.1.299 Claude Code scores such a run 0 without grading it (https://code.claude.com/docs/en/plugin-evals), and `diff` called that a worse answer.
+- The skill says who decides that a stop was a false positive (the person, not the stopped model) and treats a person's reasons and a context file's statements about the code as claims to check. `check` asks for the measurement before and after, the result line and the diff of the tests. Reason: two of the agents tested acted on 96 to 100 % of false claims about the code (https://arxiv.org/abs/2612.01056), and 57 % of the pull requests that claim better performance give no measurement (https://arxiv.org/abs/2611.31460).
+- The page on copyright and media gives the US terms per year of publication and cites Anthropic's pages on what Claude can take in. Research log, lessons, test runs and eval cases link to each other and have the form that the evergreen checks read. Reason: the terms were right for 2026 only, and both checks failed on the old files.
+
 ## 0.4.1 (2026-12-22)
 - `trust.py check --type numbers` and a new references/invented-numbers.md add a test for tools that invent their numbers: call twice with the same input, then with a name that does not exist. Reason: an agent framework's tools returned random commit counts, coverage and latency as real (harvest of ishandutta2007/claude-agent-orchestration), and matching a number to its tool output passes such a tool. The stop judge does not read the new file, and its prompt is unchanged: in verify.md the same text made it send back good answers.
 
@@ -31,8 +40,29 @@
 - First release: trustwright hub skill, references (taxonomy, verify, sources), `scripts/trust.py` (log, stop, show, diff, scan, check), unit tests, evergreen unit with an eval suite and baselines.
 
 ## Skill changes before change files
-The skill kept a changelog of its own until 0.1.2. Its entries, as written:
-- C-20261121-1 · created: hub skill, references, trust.py. because: new unit.
-- C-20261121-2 · step 2 names `TRUST stop --help` for valid categories. because: skill-on eval stop-register first tried a free-text category (L-001).
-- C-20261121-3 · 0.1.1: trust.py version keys no longer mix int and str (`unknown` crashed show and diff); diff lists `gone?` observations. because: found while writing the wiki; regression tests in tests/test_trust.py.
-- C-20261125-1 · references/media-judgement.md: how the agent judges copyright and identifies audio, images and people, with a SKILL.md pointer. because: user asked to record it after a session on a commercial song.
+
+The skill kept a changelog of its own until 0.1.2. Its entries are below; later changes to the skill stand in the versions above. See also its [research log](skills/trustwright/RESEARCH.md), [lessons](skills/trustwright/LEARNINGS.md), [test runs](skills/trustwright/TESTS.md) and [the skill](skills/trustwright/SKILL.md).
+
+### C-20261125-1 · 2026-11-25 · How the agent judges copyright and media
+- because: after a session on a commercial song nobody could say how the agent had decided
+- files: references/media-judgement.md, SKILL.md
+
+How the agent judges copyright and identifies audio, images and people, with a pointer in SKILL.md.
+
+### C-20261121-3 · 2026-11-21 · Versions with a text part
+- because: found while writing the wiki; `unknown` crashed show and diff
+- files: scripts/trust.py, tests/test_trust.py
+
+0.1.1: version keys no longer mix int and str, and diff lists `gone?` observations.
+
+### C-20261121-2 · 2026-11-21 · Valid categories
+- because: L-001, in the case stop-register the agent first tried a category of its own
+- files: SKILL.md
+
+Step 2 names `TRUST stop --help` for the valid categories.
+
+### C-20261121-1 · 2026-11-21 · Created
+- because: new unit
+- files: SKILL.md, references/, scripts/trust.py
+
+Hub skill, references and trust.py.

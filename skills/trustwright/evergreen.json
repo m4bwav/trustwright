@@ -13,17 +13,52 @@
   "source": null,
   "topic": "How AI coding agents and harnesses behave per version: refusals and safety stops, hallucinated actions, verification of agent answers",
   "tier": "fast",
-  "interval_days": 14,
-  "last_checked": "2026-11-21",
-  "next_due": "2026-12-05",
+  "interval_days": 7.0,
+  "last_checked": "2026-12-22",
+  "next_due": "2026-12-30",
   "verify_at_use": false,
   "volatile_claims": [
     {
-      "claim": "Claude Code's Usage Policy stop shows 'API Error ... violate our Usage Policy' and ends the turn with no model text",
-      "harness": "claude-code 2.1.x",
-      "checked": "2026-11-21",
-      "recheck_days": 30,
-      "repro": "trust.py scan on a session that hit the stop"
+      "claim": "Claude Code shows a provider stop as `API Error: <model> can't help with this` (since 2.1.219) or `<model>'s safeguards flagged this message`; the file holds stop_reason refusal, model_refusal_fallback or model_refusal_no_fallback. Documented, not met first-hand",
+      "file": "../../references/taxonomy.md",
+      "checked": "2026-12-22",
+      "recheck_days": 14
+    },
+    {
+      "claim": "After a flag Claude Code runs the request on a fallback model and stays on it until /model. Documented, not met first-hand",
+      "file": "../../references/taxonomy.md",
+      "checked": "2026-12-22",
+      "recheck_days": 14
+    },
+    {
+      "claim": "Claude's refusal categories: cyber, cryptanalysis, bio, frontier_llm, reasoning_extraction, general_harms",
+      "file": "../../references/taxonomy.md",
+      "checked": "2026-12-22",
+      "recheck_days": 30
+    },
+    {
+      "claim": "Codex saves codex_error_info cyber_policy, bio_policy or misalignment_policy_violation with the finished turn; Copilot CLI contentFilterTriggered, cause refusal_fallback and errorCode cyber_policy; Gemini CLI a line of text in interactive sessions. From source code",
+      "file": "../../scripts/sessions.py",
+      "checked": "2026-12-22",
+      "recheck_days": 30
+    },
+    {
+      "claim": "Claude Code starts a refused tool call's result with one of the sentences in DENIED (met first-hand on 2.1.281 to 2.1.354)",
+      "file": "../../scripts/sessions.py",
+      "checked": "2026-12-22",
+      "recheck_days": 30
+    },
+    {
+      "claim": "The judge should run on Claude Code 2.1.353 or later, which fixed made-up tool calls in sessions with all tools off",
+      "file": "../../README.md",
+      "checked": "2026-12-22",
+      "recheck_days": 90
+    },
+    {
+      "claim": "Current Claude models take text and images but no audio, and do not name people in images",
+      "file": "../../references/media-judgement.md",
+      "checked": "2026-12-22",
+      "recheck_days": 60
     }
   ],
   "contradiction": null,
@@ -40,21 +75,27 @@
       "m": null,
       "interval_after": 14,
       "note": "created"
+    },
+    {
+      "date": "2026-12-22",
+      "m": 0.7,
+      "interval_after": 7.0,
+      "note": "0.5.0: the provider stop has a new text and moves the session to another model; scan reads structure and four harnesses; the judge sees the whole turn. cost: searches 3 · fetches 54 · tool calls 275"
     }
   ],
   "counts": {
-    "learnings": 1,
-    "changes": 2,
-    "research": 1,
-    "tests": 1
+    "learnings": 5,
+    "changes": 4,
+    "research": 16,
+    "tests": 2
   },
   "consolidate_every": 25,
   "tests": {
-    "last_run": "2026-11-21",
-    "harness": "claude-code (subagents, baseline + skill-on)",
-    "env": "both",
-    "cases": 8,
-    "passed": 2,
+    "last_run": "2026-12-22",
+    "harness": "unittest",
+    "env": "Windows 11, Python 3.14 and 3.9",
+    "cases": 80,
+    "passed": 80,
     "failed": 0,
     "failing": [],
     "last_failure": null,

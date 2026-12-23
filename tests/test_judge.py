@@ -1,10 +1,13 @@
 """The judge at the stop (hooks/judge.py): the switch, the record of the turn, the verdict, and that a broken judge
 never holds an answer back. No model is called here; the child session is replaced by a function."""
 import json
+import subprocess
 import sys
 import tempfile
+import threading
 import unittest
 from pathlib import Path
+from unittest import mock
 
 REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO / "hooks"))
@@ -28,8 +31,23 @@ TRANSCRIPT = [
 ]
 
 
+def call(name="Bash", **given):
+    return line("assistant", [{"type": "tool_use", "id": "t", "name": name, "input": given}])
+
+
+def returned(text):
+    return line("user", [{"type": "tool_result", "tool_use_id": "t", "content": text}])
+
+
+def queued(prompt, mode, who):
+    return json.dumps({"type": "attachment", "attachment": {
+        "type": "queued_command", "prompt": prompt, "commandMode": mode, "origin": {"kind": who}}}, separators=(",", ":"))
+
+
 class Judge(unittest.TestCase):
     def setUp(self):
+        self.addCleanup(setattr, judge, "WAIT", judge.WAIT)
+        judge.WAIT = 0
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.home = Path(tmp.name) / "home"
@@ -86,11 +104,83 @@ class Judge(unittest.TestCase):
         self.assertIn("conclusion: the fetch was refused", text)
         self.assertLess(len(text), 1600)
 
+    def turn(self, *rows, final="Done."):
+        self.path.write_bytes(("\n".join(rows) + "\n").encode("utf-8"))
+        return judge.record(str(self.path), final)
+
+    def test_the_turn_starts_where_the_person_last_wrote_and_not_at_a_notice(self):
+        # On real sessions 0.4.1 missed calls at a third of the stops: a finished background task or a compaction
+        # is a user entry too, and the turn was cut there.
+        text, calls = self.turn(
+            line("user", "Earlier."), line("user", "Do the tests pass?", origin={"kind": "human"}),
+            call(command="pytest"), returned("14 passed"),
+            line("user", "<task-notification>build done</task-notification>", origin={"kind": "task-notification"}),
+            line("user", "This session is being continued from a previous conversation.", isCompactSummary=True),
+            queued("<task-notification>lint done</task-notification>", "task-notification", "task-notification"),
+            line("user", "[Request interrupted by user]"),
+            call(command="git status"), returned("clean"))
+        self.assertEqual(calls, 2)
+        self.assertIn("User's request: Do the tests pass?", text)
+        self.assertIn("Earlier request: Earlier.", text)
+        self.assertIn('1. call: Bash {"command": "pytest"}\n   returned: 14 passed', text)
+        self.assertIn("Notice, not written by the user: <task-notification>build done", text)
+        self.assertIn("lint done", text)
+
+    def test_what_the_person_adds_while_the_agent_works_belongs_to_the_turn(self):
+        text, calls = self.turn(line("user", "Read a.txt"), call("Read", file_path="a.txt"), returned("A"),
+                                queued([{"type": "text", "text": "And b.txt"}], "prompt", "human"), call("Read", file_path="b.txt"))
+        self.assertEqual(calls, 2)
+        self.assertIn("User's request: Read a.txt", text)
+        self.assertIn("User added: And b.txt", text)
+
+    def test_a_slash_command_is_a_request_unless_the_harness_answered_it(self):
+        rows = [line("user", "Is it done?"), call(command="ls"), line("user", "<command-name>/model</command-name>"),
+                line("user", "<local-command-stdout>Set model</local-command-stdout>")]
+        text, calls = self.turn(*rows)
+        self.assertEqual(calls, 1)
+        self.assertIn("User's request: Is it done?", text)
+        text, calls = self.turn(*rows[:3])
+        self.assertEqual(calls, 0)
+        self.assertIn("User's request: <command-name>/model", text)
+
+    def test_in_a_very_long_turn_the_oldest_calls_are_shorter_but_all_there(self):
+        rows = [line("user", "Go.")]
+        for i in range(200):
+            rows += [call(command=f"step-{i} " + "x" * 400), returned(f"result-{i}")]
+        text, calls = self.turn(*rows)
+        self.assertEqual(calls, 200)
+        self.assertTrue(all(f"step-{i} " in text for i in range(200)))
+        self.assertEqual(len([x for x in text.splitlines() if x.startswith(("1. call", "200. call")) and len(x) > 200]), 1)
+        self.assertNotIn("result-0", text)
+        self.assertIn("result-199", text)
+
+    def test_the_judge_waits_until_the_final_message_is_in_the_transcript(self):
+        self.path.write_bytes((line("user", "Do the tests pass?") + "\n").encode("utf-8"))
+        late = "\n".join([call(command="pytest"), returned("14 passed"),
+                          line("assistant", [{"type": "text", "text": 'All "14" pass.\nDone.'}])]) + "\n"
+
+        def write():
+            with open(self.path, "ab") as f:
+                f.write(late.encode("utf-8"))
+        judge.WAIT = 10
+        timer = threading.Timer(0.3, write)
+        timer.start()
+        self.addCleanup(timer.join)
+        judge.run(dict(self.data, last_assistant_message='All "14" pass.\nDone.'), self.env, self.reply('{"ok": true}'))
+        self.assertIn('call: Bash {"command": "pytest"}', self.asked[0])
+
     def test_a_verdict_is_read_from_the_reply_and_anything_else_is_none(self):
         self.assertEqual(judge.verdict('{"ok": true}'), {"ok": True})
         self.assertEqual(judge.verdict('Here: {"ok": false, "ground": 1, "reason": "unchecked"} done')["reason"], "unchecked")
         for bad in ("no json", '{"ok": "yes"}', "[1, 2]", "{broken", '{"ok": false, "reason": "no ground named"}'):
             self.assertIsNone(judge.verdict(bad))
+
+    def test_the_last_verdict_counts_and_a_ground_is_a_number(self):
+        found = judge.verdict('{"ok": true} No: the page {was} never opened. {"ok": false, "ground": "3", "reason": "x"}')
+        self.assertEqual((found["ok"], found["ground"]), (False, 3))
+        self.assertTrue(judge.verdict('{"ok": false, "ground": 1, "reason": "x"} On reflection: {"ok": true}')["ok"])
+        for bad in ("true", "null", '"none"', "1.5", "-1"):
+            self.assertIsNone(judge.verdict('{"ok": false, "ground": %s, "reason": "x"}' % bad), bad)
 
     def test_a_block_is_printed_with_the_reason_and_logged_with_its_cost(self):
         out = json.loads(judge.run(self.data, self.env, self.reply('{"ok": false, "ground": 1, "reason": "License stated, never checked."}')))
@@ -107,6 +197,21 @@ class Judge(unittest.TestCase):
     def test_a_pass_prints_nothing(self):
         self.assertEqual(judge.run(self.data, self.env, self.reply('{"ok": true}')), "")
         self.assertTrue(self.logged()[0]["ok"])
+
+    def test_the_log_names_the_version_and_the_model_that_was_judged(self):
+        self.turn(line("user", "Is it free?", version="2.1.345"),
+                  json.dumps({"type": "assistant", "version": "2.1.346", "message": {"model": "claude-opus-5-6", "content": []}}),
+                  json.dumps({"type": "assistant", "version": "2.1.346", "message": {"model": "<synthetic>", "content": []}}))
+        judge.run(self.data, self.env, self.reply('{"ok": true}'))
+        self.assertEqual((self.logged()[0]["version"], self.logged()[0]["model"]), ("2.1.346", "claude-opus-5-6"))
+
+    def test_a_child_session_that_fails_leaves_its_own_words_in_the_log(self):
+        failed = subprocess.CompletedProcess([], 1, stdout="", stderr="Not logged in. Run claude login.")
+        with mock.patch.object(judge.shutil, "which", return_value="claude"), \
+                mock.patch.object(judge.subprocess, "run", return_value=failed) as ran:
+            self.assertEqual(judge.run(dict(self.data, cwd=str(self.home / "gone")), self.env), "")
+        self.assertIn("Not logged in", self.logged()[0]["error"])
+        self.assertIsNone(ran.call_args.kwargs["cwd"])  # a folder the agent has deleted
 
     def test_the_judge_gets_verify_md_and_not_the_check_for_invented_numbers(self):
         judge.run(self.data, self.env, self.reply('{"ok": true}'))
