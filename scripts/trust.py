@@ -259,7 +259,7 @@ def cmd_scan(a):
 EDIT_TOOLS = {"Edit", "MultiEdit", "Write", "NotebookEdit"}
 # An MCP server's own edit tool, when its input also names a file.
 MCP_EDIT = re.compile(r"^mcp__.*__(multi_?|str_)?(edit|write|replace|insert|patch|append|create|move|rename|delete)(?!.*director)", re.I)
-EDIT_PATHS = ("file_path", "notebook_path", "path", "filePath", "relative_path", "destination")
+EDIT_PATHS = ("file_path", "notebook_path", "path", "filePath", "relative_path", "destination", "pathInProject")
 DOCS = (".md", ".mdx", ".rst", ".adoc")
 RUNNER = re.compile(r"""(?x)^(
     pytest | py\.test | tox | nox | jest | vitest | mocha | rspec | phpunit | ctest | invoke-pester | (playwright | turbo (\s+ run)?) \s+ test | cypress \s+ run
@@ -279,23 +279,26 @@ COLOUR = re.compile(r"\x1b\[[\d;]*m")
 # A pass mark in front of (or behind) a test's name: the name may say "3 failed uploads".
 PASS_LINE = re.compile(r"^[ \t]*([\u2713\u2714\u221a]|\[\+\]|ok[ \t]+\S|PASS(ED)?\b).*$|^.*(\.\.\. ok|\bPASSED([ \t]+\[ *\d+%\])?)[ \t]*$", re.M)
 # A runner's own summary or marker of a failure, not a word in a sentence.
-FAILED = re.compile(r"""(?xm) ((^|[\]:,|.;=]) [^\w\n]{0,12} | (?i:\b(tests?|files|errors|with)) [ \t]+) [1-9]\d* [ ] (?i:tests? [ ])? (?i:fail(ed|ing|ures?)? | errors?)
+FAILED = re.compile(r"""(?xm) ((^|[\]:,|.;=]) [^\w\n]{0,12} | (?i:\b(tests?|files|errors|with)) [ \t]+) (?<!\d\.) [1-9]\d* [ ] (?i:tests? [ ])? (?i:fail(ed|ing|ures?)?)
       (?= [ \t]* ([,|;(\])] | $ | in [ ] \d | out [ ] of | during))
   | \b(?i:failed | failures | errors): [ \t]* [1-9]\d* (?= [ \t]* ([,|.] | $)) | ^(\u2139 | [^\w\n]{0,2}) [ ]? fail [ ] [1-9]\d*$ | \bFAILED [ ] \((failures|errors)=
-  | ^[ \t]*(--- [ ])? FAIL(ED)? \b | ^ERROR [ ] \S+(::|\.py) | \bBUILD [ ] FAIL""")
+  | ^[ \t]*(--- [ ])? FAIL(ED)? \b | ^ERROR [ ] \S+(::|\.py) | ^> [ ] Task [ ] \S*(?i:test) [ ] FAILED | (^[= ]* | ,[ ]) [1-9]\d* [ ] errors? (?= , | [ ] in [ ] [\d.]+m?s) | \bErrors [ ]+ [1-9]\d* [ ] errors? $
+  | \bTest [ ] run [ ] with [ ] .{0,60} [ ] failed""")
 # Only a count of tests that ran, or a runner's own line for a package or task whose tests ran, is a pass.
 PASSED = re.compile(r"""(?xim) (?<![\d.,]) [1-9]\d* \s (tests? \s)? (passed | passing) \b | \b passed: \s* [1-9] | ^[ \t]* [1-9]\d* \s pass $
   | ^ ([#]|\u2139) \s pass \s [1-9] | \b tests \s run: \s* [1-9] | \b (ran | executed) \s [1-9]\d* \s tests? \b | (?<![\d.,]) [1-9]\d* \s (tests? | examples? | runs), \s .{0,60} \b 0 \s failures
-  | \b succeeded: \s* [1-9] | \+[1-9]\d*: \s All \s tests \s passed! | ^OK \s \([1-9] | \b tests? \s passed, \s 0 \s tests? \s failed \s out \s of \s [1-9]
+  | \bTest \s run \s with \s [1-9]\d* \s tests? \s .{0,40} passed | \b succeeded: \s* [1-9] | \+[1-9]\d*: \s All \s tests \s passed! | ^OK \s \([1-9] | \b tests? \s passed, \s 0 \s tests? \s failed \s out \s of \s [1-9]
   | ^ok \s+ \S+ \s+ (\(cached\) | [\d.]+m?s) (?! .* no \s tests) | ^--- \s PASS: | ^> \s Task \s \S*test (\s (UP-TO-DATE | FROM-CACHE))? $ [\s\S]{0,20000}? ^BUILD \s SUCCESSFUL""")
 ALL_SKIPPED = re.compile(r"(?i)\btests run: (\d+), failures: 0, errors: 0, skipped: \1\b|\bran (\d+) tests?\b[^(]{0,80}\(skipped=\2\)"
                          r"|\b(\d+) examples?, 0 failures, \3 pending|\bexecuted (\d+) tests?, with \4 tests? skipped|\b(\d+) tests?, 0 failures, \5 (skipped|excluded)")
 NONE_RAN = re.compile(r"(?i)\bno (tests?|examples?|test files?) (were |was |is )?(files?|found|to run|executed|ran|available|match\w*)\b"
-                      r"|\b(ran|running|executed) 0 tests|\b0 (tests?|examples?|passing|passed)\b|\b\d+ (skipped|deselected|ignored)\b|\bpassed: +0\b|^(#|\u2139) tests 0$|test NO-SOURCE", re.M)
+                      r"|\b(ran|running|executed) 0 tests|(?<![\d.])0 (tests?|examples?|passing|passed)\b|\b\d+ (skipped|deselected|ignored)\b|\bpassed: +0\b|^(#|\u2139) tests 0$|test NO-SOURCE", re.M)
 # Claude Code keeps only the start of a long output, or cuts its middle.
 SHORTENED = re.compile(r"<persisted-output>|\[\d+ (characters|lines) truncated\]")
 # Started in the background, or moved there when the time was up: how the run ended is not in this result.
 BACKGROUND = re.compile(r"background(ed)?\b[^\n]{0,40}\bID\b")
+# An error without an exit code (refused by the person or a hook), or one that a signal, the person or the time limit caused.
+CUT_OFF = re.compile(r"\A(?!Exit code \d)|\AExit code (130|137|143)\b|^\[Request interrupted by user|^Command timed out after \d", re.M)
 # `is_error` stays false for exit code 1 when the last command of the line is one of these, even one the shell never reached.
 ONE_IS_FINE = re.compile(r"(! )?(\S*[/\\])?(\w*grep|rg|find|diff|test|\[|git\s.*\b(grep|diff)|findstr|select-string|sls|robocopy)(\.exe)?(?=\s|$)", re.I)
 # Commands whose exit code 0 does not say that a test ran and passed.
@@ -303,30 +306,32 @@ EMPTY_ZERO = re.compile(r"make (.*\s)?(-\w*i\w*|--ignore-errors)(?=\s|$)|mvnw? (
                         r"|(?i:invoke-pester)(?!.*\s-(?i:ci|enableexit)\b)|go test\s(.*\s)?--?(list\b|run\b.*\s--?bench\b|bench\b.*\s--?run\b)")
 # `echo "rc=$?"`: the text around the status, and whose status it is.
 SAYS = re.compile(r"""\b(?:echo|write-output|write-host)[ ]+(["']?)([^"'`$\n;|&<>()]{0,60})\$(\?|LASTEXITCODE|\{PIPESTATUS\[0\]\})([^"'`$\n;|&<>()]{0,60})\1[ ]*(?=[;\n]|&&|$)""", re.I)
-UNSURE = "it is not certain that the exit code in the session is that of the tests; run them last on the line, without a pipe"
+UNSURE = "it is not certain that the exit code in the session is that of the tests; run them alone on the line, without a pipe"
 
 
 def exit_code(text, line, tests, error, out, ended, esc):
-    """(exit code, "") of the test commands of one line, or (None, why it is not known).
+    """(exit code of the test commands of one line, or None; what makes it uncertain).
 
     `is_error` covers the whole line: after a pipe or a `;` it is how the last command ended, not how the tests did."""
     first, last = tests.index(True), len(tests) - 1 - tests[::-1].index(True)
     plain, ops = shell_only(SAYS.sub("said", text), esc), [op for op, _, _ in line]
     if ended.get("backgroundTaskId") or BACKGROUND.search(out) or plain.rstrip().endswith("&"):
         return None, "the tests ran in the background, and how they ended is not in this result"
-    if error and not re.match(r"Exit code \d", out):
-        return None, "the call ended without an exit code: it was refused, blocked or cut off, and the tests may never have run"
+    if ended.get("interrupted") or error and CUT_OFF.search(out):
+        return None, "the call was refused, blocked or cut off, so the tests did not run or did not end"
     if re.search(r"(?<!%s)['\"]" % re.escape(esc), plain):
         return None, "the quotes on the command line could not be read"
     # Where the line prints a status right after the tests, that is the one to read.
     at = next((i for i in range(last + 1, len(line)) if line[i][2] and ops[i] in (";", "\n")), len(line))
     says = line[at][2] if at < len(line) else None
-    allowed = {"&&", "|"} if re.match(r"\s*set -\w*o pipefail\s*(;|&&|\n)", text) and "+o" not in text else {"&&"}
-    if says and says[3].startswith("{"):  # the first command of the pipe, when no ( ) is around it
-        allowed = {"|"} if first == last and ops[first] != "|" and "(" not in plain else {None}
-    in_loop = says and re.search(r"\{|(^|[;&|\n(])\s*(for|foreach|while|until)\b", plain)
-    later = not says and (ended.get("returnCodeInterpretation") or last < len(line) - 1 and (error or ONE_IS_FINE.match(line[-1][1])))
-    if "||" in ops or None in allowed or not allowed.issuperset(ops[first + 1:at]) or in_loop or later:
+    first_of_pipe = says and says[3].startswith("{")
+    behind = [] if first_of_pipe else line[last + 1:at]
+    pipefail = re.match(r"\s*set -\w*o pipefail\s*(;|&&|\n)", text) and "+o" not in text
+    allowed = {"|"} if first_of_pipe else {"&&", "|"} if pipefail else {"&&"}
+    if ("||" in ops or not allowed.issuperset(ops[first + 1:at])
+            or first_of_pipe and (first != last or ops[first] == "|" or "(" in plain)
+            or says and re.search(r"\{|(^|[;&|\n(])\s*(for|foreach|while|until)\b", plain)
+            or not says and (ended.get("returnCodeInterpretation") or behind and ONE_IS_FINE.match(behind[-1][1]))):
         return None, UNSURE
     code = int(error)
     if says:
@@ -335,34 +340,37 @@ def exit_code(text, line, tests, error, out, ended, esc):
         if len(shown) != 1:
             return None, "the output does not show the printed exit code exactly once"
         code = int(shown[0])
-    if code == 0 and SHORTENED.search(out):
+    if code:  # it may be that of a command behind the tests, or of one before them that kept them from running
+        return (None, UNSURE) if behind else (code, UNSURE if "&&" in ops[:first + 1] else "")
+    if SHORTENED.search(out):
         return None, "Claude Code kept only a part of the output"
-    if code == 0 and any(is_test and EMPTY_ZERO.match(c) for (_, c, _), is_test in zip(line, tests)):
+    if any(is_test and EMPTY_ZERO.match(c) for (_, c, _), is_test in zip(line, tests)):
         return None, "exit code 0 of this command does not say that a test ran and passed"
-    return code, ""
+    return 0, ""
 
 
 def outcome(out, code, why, passed=None):
-    """(result, reason) of a test command. `code` is its own exit code, or None and `why` says why it is not known."""
+    """(result, reason) of a test command, from what `exit_code` says and the output."""
     out = COLOUR.sub("", out)
+    named = FAILED.search(PASS_LINE.sub("", out))
+    if named and code != 0:
+        return "failed", ""
     if code is None:
-        return ("failed", "") if FAILED.search(PASS_LINE.sub("", out)) else ("unknown", why)
+        return "unknown", why
     seen = ALL_SKIPPED.sub("0 tests", out)
     if re.search(r"^[ \t]*--- SKIP", out, re.M) and "--- PASS" not in out:
         seen = re.sub(r"^ok\s.*", "0 tests", seen, flags=re.M)  # go prints "ok" for a package that skipped every test
     ctest = re.search(r"\b0 tests failed out of (\d+)", out)
     if ctest and len(re.findall(r"\((?:Skipped|Not Run)\)[ \t]*$", out, re.M)) >= int(ctest[1]):
         seen = "0 tests"  # ctest counts a skipped test as passed
-    counts = [m.start() for m in PASSED.finditer(seen)]
-    good = counts or passed and re.search(passed, out)
-    if code or not good:
-        return ("none-ran", "") if NONE_RAN.search(seen) and not good else ("failed", "") if code else (
-            "unknown", "exit code 0, but the output holds no count of passed tests that this script knows")
-    # The code decides over a log line. Only the runner's last count, with the line before it, can speak against it.
-    summary = "\n".join(seen[:counts[-1]].split("\n")[-2:]) + seen[counts[-1]:] if counts else ""
-    if FAILED.search(PASS_LINE.sub("", summary)):
-        return "unknown", "exit code 0, but the summary of the run names a failure"
-    return "passed", ""
+    good = PASSED.search(seen) or passed and re.search(passed, out)
+    if not good and NONE_RAN.search(seen):
+        return "none-ran", ""
+    if code:
+        return ("failed", "") if good or not why else ("unknown", why)
+    if not good:
+        return "unknown", "exit code 0, but the output holds no count of passed tests that this script knows"
+    return ("unknown", "exit code 0, but the output names a failure") if named else ("passed", "")
 
 
 def shell_only(text, esc="\\"):
@@ -393,7 +401,7 @@ def commands(text, esc="\\"):
 def stale(path, runner=None, passed=None):
     """The last test run of a session, how it ended, and the code edits after it."""
     calls, results = [], {}
-    for n, line in enumerate(Path(path).read_text(encoding="utf-8", errors="replace").splitlines(), 1):
+    for n, line in enumerate(Path(path).read_text(encoding="utf-8", errors="replace").split("\n"), 1):
         try:
             row = json.loads(line)
             message = row.get("message")
