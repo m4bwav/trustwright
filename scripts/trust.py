@@ -328,7 +328,7 @@ def may_hide(command, out):
     node = re.search(r"^(#|\u2139) fail 0$", out, re.M) and not re.search(r"^(#|\u2139) cancelled 0$", out, re.M)
     if any(node or "fail" not in m[3].lower() for m in FILTER.finditer(command)):
         return True
-    many = MANY.search(command)
+    many = MANY.search(shell_only(command))  # a `for` in a script's text is no loop of the shell
     if re.search(r"\btimeout\s", command) and (many or re.search(r"\bcargo\s", command)):
         return True  # killed between two summaries, a run looks finished
     full = any(len(out.strip().splitlines()) >= int(m[1] or 10) for m in TAIL.finditer(command))
@@ -357,10 +357,15 @@ def outcome(error, out, command, hidden=False, passed=None):
     return "passed" if good else "none-ran" if NONE_RAN.search(seen) and not (hidden and TAIL.search(command)) else "unknown"
 
 
+def shell_only(text):
+    """A shell line without its data: a heredoc body goes, a quoted phrase becomes Q."""
+    text = re.sub(r"<<-?\s*(['\"]?)(\w+)\1([^\n]*)\n.*?\n[ \t]*\2(?=\n|$)", r"\3", text, flags=re.S).replace("\\\n", " ")
+    return re.sub(r"'([^']*)'|\"([^\"]*)\"", lambda m: "Q" if re.search(r"\s|[;&|]", m[0]) else m[0][1:-1], text)
+
+
 def commands(text):
     """(operator before it, command) for each simple command of a shell line. Heredoc bodies and quoted phrases are data."""
-    text = re.sub(r"<<-?\s*(['\"]?)(\w+)\1([^\n]*)\n.*?\n[ \t]*\2(?=\n|$)", r"\3", text, flags=re.S).replace("\\\n", " ")
-    text = re.sub(r"'([^']*)'|\"([^\"]*)\"", lambda m: "Q" if re.search(r"\s|[;&|]", m[0]) else m[0][1:-1], text)
+    text = shell_only(text)
     parts = re.split(r"(&&|\|\||[;|\n]|(?<!>)&(?!>))", text)
     held = ""  # an && or || at the end of a line belongs to the next line
     for op, part in zip([";"] + parts[1::2], parts[::2]):

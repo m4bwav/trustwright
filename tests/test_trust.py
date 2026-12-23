@@ -318,7 +318,9 @@ class Stale(Base):
         for c, out in (("npm test --workspaces", ok), ("npm test --workspaces 2>&1 | tail -40", ok), ("npm test --workspace web | tail -2", ok),
                        ("node --test 2>&1 | tail -8", "\u2139 tests 4\n\u2139 pass 4\n\u2139 fail 0\n\u2139 cancelled 0\n\u2139 skipped 0"),
                        ("timeout 60 cargo test", "test result: ok. 3 passed; 0 failed"), ("timeout 60 pytest -q | tail -1", "4 passed in 0.1s"),
-                       ("pytest -q | cat; echo rc=${PIPESTATUS[0]}", "4 passed in 0.1s\nrc=0"), ("pytest -q; echo $?", "4 passed in 0.1s\n0")):
+                       ("pytest -q | cat; echo rc=${PIPESTATUS[0]}", "4 passed in 0.1s\nrc=0"), ("pytest -q; echo $?", "4 passed in 0.1s\n0"),
+                       ("pytest -q | tail -1\npython - <<E\nfor p in x: y\nE", "4 passed in 0.1s"),
+                       ('pytest -q | tail -1; python -c "\nfor p in x: y"', "4 passed in 0.1s")):
             self.assertEqual(self.verdict(shell(c, out)), "current", c)
 
     def test_every_test_skipped(self):
