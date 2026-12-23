@@ -1,0 +1,4 @@
+bump: minor
+
+- `trust.py stale` says `current` only when the session shows the exit code of the tests themselves: nothing but `&&` follows them on the line, or a pipe runs under `set -o pipefail`, or the line prints their status (`; echo "rc=$?"`). A pipe, a `;`, `||`, a loop, a run in the background or past its time limit, and an output kept only in part now give `unknown`, and `unknown` names its reason (`reason` in `--json`). Reason: 0.6.0 read the output for signs of trouble when the exit code was hidden, and a failure that the output does not name still passed as `current`. The word lists for that are gone. The price is that an honest `pytest | tail -5` is `unknown` too.
+- An error that may come from a command after the tests (`npm test && npm run build`) is `unknown`, no longer `failed`, unless the output names a failed test. A `mix test` run with every test excluded is `none-ran`. Reason: the same rule, an exit code only counts for the command it belongs to.

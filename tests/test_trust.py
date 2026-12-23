@@ -346,6 +346,7 @@ class Stale(Base):
             for status, want in (("0", "current"), ("1", "failed"), ("124", "failed"), ("", "unknown")):
                 self.assertEqual(self.verdict(shell(c, f"{self.OK}\n{said}{status}")), want, (c, status))
         self.hides("exactly once", "npm test; echo rc=$?", out=self.OK + "\nrc=0\nrc=1")
+        self.hides("exactly once", "npm test; echo $?", out=self.OK + "\n" + "1" * 5000)
         self.hides("exactly once", "npm test; Write-Output rc=$?", out=self.OK + "\nrc=False", tool="PowerShell")
         out = self.OK + "\nrc=0"
         self.hides("not that of the tests", "npm ci | npm test; echo rc=${PIPESTATUS[0]}", "(npm test | tail -1); echo rc=${PIPESTATUS[0]}", out=out)

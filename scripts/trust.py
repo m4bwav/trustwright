@@ -302,7 +302,7 @@ ONE_IS_FINE = re.compile(r"(! )?(\w*grep|rg|find|diff|test|\[|git\s.*\b(grep|dif
 ENDS_ZERO = re.compile(r"make (.*\s)?(-\w*i\w*|--ignore-errors)(?=\s|$)|mvnw? (.*\s)?(-fn|--fail-never|-Dmaven\.test\.failure\.ignore)\b"
                        r"|(?i:invoke-pester)(?!.*\s-(?i:ci|enableexit)\b)")
 # `echo "rc=$?"`: the text around the status, and whose status it is.
-SAYS = re.compile(r"""\b(?:echo|write-output|write-host)[ ]+(["']?)([^"'`$\n;|&<>()]*)\$(\?|LASTEXITCODE|\{PIPESTATUS\[0\]\})([^"'`$\n;|&<>()]*)\1[ ]*(?=[;\n]|&&|$)""", re.I)
+SAYS = re.compile(r"""\b(?:echo|write-output|write-host)[ ]+(["']?)([^"'`$\n;|&<>()]{0,60})\$(\?|LASTEXITCODE|\{PIPESTATUS\[0\]\})([^"'`$\n;|&<>()]{0,60})\1[ ]*(?=[;\n]|&&|$)""", re.I)
 HIDES = {"|": "a pipe hides the exit code of the tests; run them without it, or in Bash with `set -o pipefail;` in front",
          "&": "the tests ran in the background", "&&": "the printed status is not that of the tests",
          "||": "with `||` on the line, exit code 0 does not say that the tests passed"}
@@ -334,7 +334,8 @@ def exit_code(given, line, tests, error, out, ended):
     if says:
         if re.search(r"\{|(^|[;&|\n(])\s*(for|foreach|while|until)\b", plain):
             return None, "the status is printed inside a loop or a block"
-        shown = re.findall(r"^[ \t]*%s[ \t]*(\d+)%s[ \t\r]*$" % (re.escape(says[2].strip()), re.escape(says[4].rstrip())), out, re.M)
+        label = re.escape(says[2].strip())
+        shown = re.findall(r"^[ \t]*%s(\d{1,3})%s[ \t\r]*$" % (label and label + "[ \t]*", re.escape(says[4].rstrip())), out, re.M)
         if len(shown) != 1:
             return None, "the output does not show the printed exit code exactly once"
         code = int(shown[0])

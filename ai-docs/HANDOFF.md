@@ -18,7 +18,7 @@ Add one file under `changes/` (see [its README](../changes/README.md)). After th
 2. The readers for Codex and Gemini CLI were written from source code and need one real session each.
 3. The model suite (17 cases) is owed, and so is a trial of the judge with the fuller record. Both cost money.
 4. The wiki describes 0.1.1: `narration`, `regress`, the judge, the footer, the change files and the new `scan` are missing there.
-5. `trust.py stale` (pull request #16) has had no independent check since its last repair on 2026-12-22. The check before it found 15 wrong `current` answers in 20 sessions aimed at the code; the kinds it named now have tests in `tests/test_trust.py`. Try new sessions against it before relying on `current` more than the README says.
+5. `trust.py stale` gives `current` only when the tests' own exit code is in the session (repaired 2026-12-23). That version has had no independent check. Try new sessions against `exit_code` in `scripts/trust.py`: a line whose exit code is not that of the tests and still gives `current`, or an ordinary run that gives `unknown` without need.
 
 ## Do not
 
