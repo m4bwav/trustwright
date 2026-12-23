@@ -299,6 +299,46 @@ class Stale(Base):
                        ("go test ./... | grep ok", "ok  \tex.com/a\t0.1s"), ("go test -v ./... | head -2", "--- PASS: TestA (0.00s)")):
             self.assertEqual(self.verdict(shell(c, out)), "unknown", c)
 
+    def test_a_failure_the_output_does_not_name(self):
+        ok, node = "Tests: 4 passed, 4 total", "\u2139 tests 4\n\u2139 pass 3\n\u2139 fail 0\n"
+        cargo = "running 3 tests\ntest result: ok. 3 passed; 0 failed"
+        for c, out in (("npm test --workspaces 2>&1 | tail -2", "Test Suites: 1 passed, 1 total\n" + ok),
+                       ("pnpm -r test | tail -2", "Test Files  1 passed (1)\n Tests  4 passed (4)"),
+                       ("for d in a b; do (cd $d && npm test); done 2>&1 | tail -2", "Test Suites: 1 passed, 1 total\n" + ok),
+                       ("node --test 2>&1 | tail -8", node + "\u2139 cancelled 1"), ("node --test | grep -E '^(#|\u2139) (tests|pass|fail)'", node),
+                       ("timeout 60 cargo test 2>&1 | tail -20", cargo),
+                       ("pytest -q | cat; echo rc=${PIPESTATUS[0]}; tail -1 log", "rc=1\n4 passed in 0.1s"),
+                       ('npm test > log; echo "rc=$?"; cat log', "rc=1\nTest Suites: 1 passed, 1 total\n" + ok),
+                       ("npm test; code=$?; echo status $code; true", "status 2\n" + ok),
+                       ("npm test | cat", "<persisted-output>\nOutput too large (40KB).\n\nPreview (first 2KB):\n" + ok)):
+            self.assertEqual(self.verdict(shell(c, out)), "unknown", c)
+
+    def test_the_same_commands_with_a_clean_run(self):
+        ok = "Test Suites: 1 passed, 1 total\nTests: 4 passed, 4 total"
+        for c, out in (("npm test --workspaces", ok), ("npm test --workspaces 2>&1 | tail -40", ok), ("npm test --workspace web | tail -2", ok),
+                       ("node --test 2>&1 | tail -8", "\u2139 tests 4\n\u2139 pass 4\n\u2139 fail 0\n\u2139 cancelled 0\n\u2139 skipped 0"),
+                       ("timeout 60 cargo test", "test result: ok. 3 passed; 0 failed"), ("timeout 60 pytest -q | tail -1", "4 passed in 0.1s"),
+                       ("pytest -q | cat; echo rc=${PIPESTATUS[0]}", "4 passed in 0.1s\nrc=0"), ("pytest -q; echo $?", "4 passed in 0.1s\n0")):
+            self.assertEqual(self.verdict(shell(c, out)), "current", c)
+
+    def test_every_test_skipped(self):
+        ctest = "100% tests passed, 0 tests failed out of 2\n\nThe following tests did not run:\n\t  1 - a (Skipped)\n"
+        for c, out, want in (("mix test", "5 tests, 0 failures, 5 skipped", "none-ran"), ("mix test", "5 tests, 0 failures, 1 skipped", "current"),
+                             ("ctest", ctest + "\t  2 - b (Skipped)", "none-ran"), ("ctest", ctest, "current")):
+            self.assertEqual(self.verdict(shell(c, out)), want, out)
+
+    def test_rails_and_artisan(self):
+        for c in ("bin/rails test", "bundle exec rails test:models", "php artisan test --parallel"):
+            self.assertEqual(self.verdict(shell("pytest", "3 passed"), shell(c, "x", error=True)), "failed", c)
+        self.assertEqual(self.verdict(shell("bin/rails test", "5 runs, 9 assertions, 0 failures, 0 errors, 0 skips")), "current")
+
+    def test_an_edit_by_an_mcp_tool(self):
+        for name, given, want in (("mcp__fs__edit_file", {"path": "a.py"}, "stale"), ("mcp__x_y__write_file", {"path": "a.py"}, "stale"),
+                                  ("mcp__serena__replace_symbol_body", {"relative_path": "a.py"}, "stale"), ("mcp__fs__write_file", {"path": "N.md"}, "current"),
+                                  ("mcp__fs__read_file", {"path": "a.py"}, "current"), ("mcp__fs__create_directory", {"path": "d"}, "current"),
+                                  ("mcp__mail__create_draft", {"to": "x"}, "current")):
+            self.assertEqual(self.verdict(shell("pytest", "3 passed"), (name, given, False, "done")), want, name)
+
     def test_visible_exit_code_beats_a_test_name(self):
         for out in ("  \u2714 handles 2 errors\n    shows 3 failed uploads\n  3 passing (8ms)", "Error: request failed with status 500\nTests: 4 passed, 4 total"):
             self.assertEqual(self.verdict(shell("npm test && echo ok", out)), "current", out)
