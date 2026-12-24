@@ -187,16 +187,16 @@ def edit(path, error=False):
 
 
 def shell(command, out="ok", error=False, tool="Bash"):
-    return tool, {"command": command}, error, out
+    return tool, {"command": command}, error, f"Exit code {int(error)}\n{out}" if error else out
 
 
 class Stale(Base):
     def verdict(self, *steps, args=()):
         rows = [{"type": "user", "message": {"content": "Fix it and run pytest."}}]
-        for i, (tool, given, error, out) in enumerate(steps):
+        for i, (tool, given, error, out, *ended) in enumerate(steps):
             rows.append({"message": {"content": [{"type": "tool_use", "id": str(i), "name": tool, "input": given}]}})
             if out is not None:
-                rows.append({"message": {"content": [{"type": "tool_result", "tool_use_id": str(i), "is_error": error, "content": out}]}})
+                rows.append({"message": {"content": [{"type": "tool_result", "tool_use_id": str(i), "is_error": error, "content": out}]}, "toolUseResult": ended and ended[0]})
         path = Path(self.tmp.name) / "s.jsonl"
         path.write_text("\n".join(map(json.dumps, rows)), encoding="utf-8")
         code, out = run("stale", str(path), "--json", *args)
@@ -205,7 +205,8 @@ class Stale(Base):
         return got
 
     def test_edit_after_the_run_is_stale(self):
-        for after in (edit("a.py"), edit("package.json"), shell("sed -i 's/a/b/' a.py"), shell("cd src; perl -pi -e s/a/b/ a.c")):
+        for after in (edit("a.py"), edit("package.json"), shell("sed -i 's/a/b/' a.py"), shell("cd src; perl -pi -e s/a/b/ a.c"),
+                      shell("grep -rl a src | xargs sed -i 's/a/b/g'"), shell("find src -name '*.ts' -exec sed -i 's/a/b/' {} +")):
             self.assertEqual(self.verdict(edit("a.py"), shell("pytest -q", "3 passed"), after), "stale", after)
 
     def test_what_may_follow_a_run(self):
@@ -215,7 +216,7 @@ class Stale(Base):
 
     def test_runners(self):
         for c in ("cd app && python3 -m pytest", ".venv/Scripts/python.exe -X utf8 tests/test_a.py", "CI=1 timeout 60 npx vitest run",
-                  "npm run test:unit 2>&1 | tail -3", "go test ./...", "(cargo test)", "./gradlew test", "uv run pytest -k 'not slow'"):
+                  "npm run test:unit 2>&1", "go test ./...", "(cargo test)", "./gradlew test", "uv run pytest -k 'not slow'"):
             self.assertEqual(self.verdict(edit("a.py"), shell(c, "0 failed, 9 passed")), "current", c)
         for c in ("docker compose run --rm app pytest -q", "docker-compose -f ci.yml run -e CI=1 api npm test", "docker exec -it -w /app web pytest",
                   "node_modules/.bin/jest", "pytest -n 4"):
@@ -225,12 +226,12 @@ class Stale(Base):
     def test_a_mention_is_not_a_run(self):
         for c in ("git commit -m 'run pytest first'", 'echo "now npm test && go test"', "grep -rn pytest .", "pip install pytest",
                   "pytest --version", "cat tests/test_a.py", "cat > n.txt <<'EOF'\npytest\nEOF", "npm run testimonials",
-                  "make -n test", "make --dry-run check", "docker run --rm pytest ls"):
+                  "make -n test", "make --dry-run check", "docker run --rm pytest ls", "./gradlew assemble -x test", "mvn -DskipTests verify"):
             self.assertEqual(self.verdict(edit("a.py"), shell(c)), "none", c)
 
     def test_result_of_the_last_run(self):
         self.assertEqual(self.verdict(shell("pytest | tail -1", "1 failed, 2 passed")), "failed")
-        self.assertEqual(self.verdict(shell("pytest", "", error=True)), "failed")
+        self.assertEqual(self.verdict(shell("pytest", "", error=True)), "unknown")
         self.assertEqual(self.verdict(shell("pytest", "1 failed", error=True), edit("a.py"), shell("pytest", "3 passed")), "current")
         self.assertEqual(self.verdict(shell("pytest", None)), "unknown")
         self.assertEqual(self.verdict(shell("pytest", "Command running in background with ID: b1")), "unknown")
@@ -240,6 +241,7 @@ class Stale(Base):
         self.assertEqual(self.verdict(*steps), "none")
         self.assertEqual(self.verdict(*steps, args=("--runner", r"tests/run\.sh")), "unknown")
         self.assertEqual(self.verdict(*steps, args=("--runner", r"tests/run\.sh", "--passed", "^all good$")), "current")
+        self.assertEqual(self.verdict(shell("bash tests/run.sh | tail -1", "all good"), args=("--runner", r"tests/run\.sh", "--passed", "^all good$")), "unknown")
 
     def test_a_run_of_no_tests_is_not_a_pass(self):
         for c, out in (("cargo test nosuch", "running 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 14 filtered out"),
@@ -247,13 +249,16 @@ class Stale(Base):
                        ("npx jest --passWithNoTests", "No tests found, exiting with code 0"),
                        ("npx vitest run --passWithNoTests", "No test files found, exiting with code 0"),
                        ("dotnet test --filter Nope", "No test matches the given testcase filter `Nope` in A.dll"),
-                       ("mvn test", "[INFO] No tests to run.\n[INFO] BUILD SUCCESS"), ("python -m unittest | cat", "Ran 0 tests in 0.000s\n\nOK"),
+                       ("mvn test", "[INFO] No tests to run.\n[INFO] BUILD SUCCESS"), ("python -m unittest", "Ran 0 tests in 0.000s\n\nOK"),
                        ("./gradlew test", "> Task :test NO-SOURCE\n\nBUILD SUCCESSFUL in 2s"), ("node --test", "\u2139 tests 0\n\u2139 pass 0\n\u2139 fail 0"),
                        ("python -m unittest", "Ran 3 tests in 0.1s\n\nOK (skipped=3)"),
                        ("mvn test", "Tests run: 2, Failures: 0, Errors: 0, Skipped: 2\nBUILD SUCCESS"),
                        ("pytest -q", "3 skipped in 0.1s"), ("npx mocha", "  0 passing (2ms)\n  1 pending"),
                        ("go test -v ./...", "=== RUN   TestA\n--- SKIP: TestA (0.00s)\nPASS\nok  \tex.com/a\t0.1s")):
             self.assertEqual(self.verdict(edit("a.py"), shell(c, out)), "none-ran", c)
+        for code, c, out in ((5, "pytest -k x", "12 deselected in 0.1s"), (1, "npx vitest run x", "No test files found, exiting with code 1"),
+                             (1, "./gradlew test --tests Cart", "> Task :test FAILED\n> No tests found for given includes: [Cart](--tests filter)\n\nBUILD FAILED in 1s")):
+            self.assertEqual(self.verdict(shell(c, out, error=code)), "none-ran", c)
 
     def test_outcome_not_shown(self):
         for c, out in (("make test", "cc -o t t.c"), ("./gradlew test", "BUILD SUCCESSFUL in 5s"),
@@ -268,12 +273,16 @@ class Stale(Base):
 
     def test_pass_and_fail_formats(self):
         for good, bad in (("14 examples, 0 failures, 1 pending", "14 examples, 2 failures"), ("OK (5 tests, 9 assertions)", "Tests: 5, Failures: 1."),
+                          ("Test summary: total: 22, failed: 0, succeeded: 22, skipped: 0", "Test summary: total: 22, failed: 1, succeeded: 21"),
+                          ("Executed 0 tests, with 0 failures\n\u2714 Test run with 14 tests in 3 suites passed after 0.1 seconds.", "\u2718 Test run with 14 tests in 3 suites failed after 0.1 seconds"),
+                          ("00:02 +8: All tests passed!", "00:02 +7 -1: Some tests failed.\nFAILED"), ("=== 4 passed in 0.1s ===", "=== 4 passed, 1 error in 0.1s ==="),
+                          (" Tests  4 passed (4)", " Tests  4 passed (4)\n Errors  1 error"),
                           ("100% tests passed, 0 tests failed out of 8", "88% tests passed, 1 tests failed out of 8"),
                           ("Executed 12 tests, with 0 failures", "Executed 12 tests, with 1 failure"), (" 7 pass\n 0 fail", " 6 pass\n 1 fail"),
                           ("\u2139 pass 1\n\u2139 fail 0", "\u2139 pass 4\n\u2139 fail 1"), ("# pass 4\n# fail 0", "# pass 3\n# fail 1"),
-                          ("> Task :test\n\nBUILD SUCCESSFUL in 6s", "> Task :test FAILED\n\nBUILD FAILED in 6s"),
+                          ("> Task :test\n\nBUILD SUCCESSFUL in 6s", "> Task :test FAILED\n\n9 tests completed, 1 failed"),
                           ("\x1b[32m3 passed\x1b[0m, 3 total", "\x1b[31m1 failed\x1b[0m, \x1b[32m2 passed\x1b[0m")):
-            self.assertEqual(self.verdict(shell("make test | cat", good)), "current", good)
+            self.assertEqual(self.verdict(shell("make test", good)), "current", good)
             self.assertEqual(self.verdict(shell("make test | cat", bad)), "failed", bad)
 
     def test_hidden_exit_code_and_trouble(self):
@@ -290,9 +299,9 @@ class Stale(Base):
 
     def test_hidden_exit_code_and_a_clean_summary(self):
         for c, out in (("pytest -q | tail -1", "4 passed, 1 xfailed in 0.1s"), ("mvn test | tail -2", "Tests run: 9, Failures: 0, Errors: 0, Skipped: 0\nBUILD SUCCESS"),
-                       ("npx jest | tee x", "  \u2713 reports 3 failed uploads (2 ms)\nTests: 2 passed, 2 total"), ("pytest; echo exit=$?", "5 passed in 0.1s\nexit=0"),
+                       ("npx jest | tee x", "  \u2713 reports 3 failed uploads (2 ms)\nTests: 2 passed, 2 total"), ("pytest; ls", "5 passed in 0.1s\na.py"),
                        ("npx playwright test | tail -20", "  3 passed (9.1s)"), ("pytest | grep -E 'passed|failed'", "5 passed in 0.1s")):
-            self.assertEqual(self.verdict(shell(c, out)), "current", c)
+            self.assertEqual(self.verdict(shell(c, out)), "unknown", c)
 
     def test_a_cut_that_could_hide_a_failure(self):
         for c, out in (("npx playwright test | tail -1", "  3 passed (9.1s)"), ("dotnet test | Select-Object -Last 1", "Passed!  - Failed: 0, Passed: 12"),
@@ -315,30 +324,117 @@ class Stale(Base):
 
     def test_the_same_commands_with_a_clean_run(self):
         ok = "Test Suites: 1 passed, 1 total\nTests: 4 passed, 4 total"
-        for c, out in (("npm test --workspaces", ok), ("npm test --workspaces 2>&1 | tail -40", ok), ("npm test --workspace web | tail -2", ok),
-                       ("node --test 2>&1 | tail -8", "\u2139 tests 4\n\u2139 pass 4\n\u2139 fail 0\n\u2139 cancelled 0\n\u2139 skipped 0"),
-                       ("timeout 60 cargo test", "test result: ok. 3 passed; 0 failed"), ("timeout 60 pytest -q | tail -1", "4 passed in 0.1s"),
+        for c, out in (("npm test --workspaces", ok),
+                       ("node --test 2>&1", "\u2139 tests 4\n\u2139 pass 4\n\u2139 fail 0\n\u2139 cancelled 0\n\u2139 skipped 0"),
+                       ("timeout 60 cargo test", "test result: ok. 3 passed; 0 failed"),
                        ("pytest -q | cat; echo rc=${PIPESTATUS[0]}", "4 passed in 0.1s\nrc=0"), ("pytest -q; echo $?", "4 passed in 0.1s\n0"),
-                       ("pytest -q | tail -1\npython - <<E\nfor p in x: y\nE", "4 passed in 0.1s"),
-                       ('pytest -q | tail -1; python -c "\nfor p in x: y"', "4 passed in 0.1s")):
+                       ("python - <<E\nfor p in x: y\nE\npytest -q", "4 passed in 0.1s"),
+                       ('python -c "\nfor p in x: y"; pytest -q', "4 passed in 0.1s")):
             self.assertEqual(self.verdict(shell(c, out)), "current", c)
+
+    # From here on the output is that of a clean run and is_error is false, unless a row says otherwise: what Claude Code records for a hidden failure.
+    OK = "Test Suites: 1 passed, 1 total\nTests: 4 passed, 4 total"
+
+    def hides(self, want, *commands, out=OK, error=False, tool="Bash"):
+        for c in commands:
+            self.assertEqual(self.verdict(edit("a.py"), (tool, {"command": c}, error, out)), "unknown", (c, out))
+            self.assertIn(want, run("stale", str(Path(self.tmp.name) / "s.jsonl"))[1], c)
+
+    def test_a_pipe_hides_the_exit_code(self):
+        self.hides("not certain", "npm test |& tee log", "npm test |\n tail -1", "(cd a && npm test && echo ok) | tail -3", "npm test | tail -2 && npm run test:e2e",
+                   "(npm test | tail -1); echo rc=$?", "# don't cut\nnpm test | tail -2\n# it's enough", 'echo "a\\"b"; npm test | tail -1; echo "c"')
+        self.hides("not certain", 'npm test | select -First 8; echo "rc=$LASTEXITCODE"', out=self.OK + "\nrc=0", tool="PowerShell")
+
+    def test_a_later_command_hides_the_exit_code(self):
+        self.hides("not certain", "npm test > log 2>&1; tail -2 log", "npm test\ntrue", "if npm test; then echo ok; fi", "for p in a b\ndo\n cd $p && npm test\ndone",
+                   "{ npm test && echo ok\n} | tail -1", "npm test || true", "npm test && echo ok || echo FAILED", "test -d dist || npm test")
+        self.hides("quotes", "npm test -- -t 'a")
+        # a backslash is no escape in PowerShell
+        self.hides("not certain", 'npm test && cd "C:\\a\\"; git --version; cd "C:\\b\\"', tool="PowerShell")
+        self.assertEqual(self.verdict(shell('cd "C:\\a\\"; npm test', self.OK, tool="PowerShell")), "current")
+
+    def test_exit_code_one_is_no_error_for_some_commands(self):
+        # `false && grep x y` leaves is_error false in Claude Code 2.1.354, though grep never ran
+        self.hides("not certain", *(f"npm test && {c}" for c in ("grep -n TODO a.ts", "rg x", "diff a b", "test -f a", "[ -f a ]", "find . -name a",
+                   "git diff --stat", "git -C . diff", "! grep x a")), "set -o pipefail; npm test | grep Tests:")
+        self.hides("not certain", "npm test && findstr x a", "npm test && C:\\w\\robocopy.exe a b", tool="PowerShell")
+        for ended, want in (({}, "current"), ({"returnCodeInterpretation": "No matches found"}, "unknown"), ({"backgroundTaskId": "b1"}, "unknown"), ({"interrupted": True}, "unknown")):
+            self.assertEqual(self.verdict((*shell("npm test && some-search x", self.OK), ended)), want, ended)
+
+    def test_an_end_or_a_part_the_result_does_not_hold(self):
+        for note in ("The user doesn't want to proceed with this tool use. The user said:\n2 tests failed", "PreToolUse:Bash hook error: [guard.py]: use pnpm here"):
+            self.hides("refused, blocked", "npm test", out=note, error=True)
+        self.hides("background", "npm test &")
+        self.hides("not certain", "npm test & \nwait", "npm test &\necho rc=$?", out=self.OK + "\nrc=0")
+        for note in ("Command did not complete within its 120s timeout and was moved to the background (ID: b1).", "Command was manually backgrounded by user with ID: b1"):
+            self.hides("background", "npm test", out=self.OK + "\n" + note)
+        self.assertEqual(self.verdict(("Bash", {"command": "npm test", "run_in_background": True}, False, self.OK)), "unknown")
+        for note in ("<persisted-output>\nOutput too large (40KB).\n\nPreview (first 2KB):", "... [200 lines truncated] ..."):
+            self.hides("only a part", "npm test", "npm test; echo rc=$?", out=f"{note}\n{self.OK}\nrc=0")
+
+    def test_a_command_that_ends_with_zero_anyway(self):
+        self.hides("does not say", "make -i test", "make -C a --ignore-errors test", "mvn -q -fn test", "mvn test -Dmaven.test.failure.ignore=true")
+        self.hides("does not say", "Invoke-Pester -Output Normal", tool="PowerShell")
+        self.hides("does not say", "go test -list . ./a", "go test -run='^$' -bench=. ./a", "go test -bench . -run NONE", out="ok  \tex.com/a\t0.3s")
+        for c in ("go test -bench=. ./a", "make -C lib -j4 test", "make --silent test", "mvn -q test", "Invoke-Pester -CI", "Invoke-Pester ./tests -EnableExit"):
+            self.assertEqual(self.verdict(shell(c, self.OK)), "current", c)
+
+    def test_an_exit_code_of_the_tests_is_enough(self):
+        for c in ("cd a; npm test", "(cd a && npm test)", "npm ci | tail -1; npm test", "npm test && npm run build", "npm test &&\n echo ok", "npm test && echo rc=$?",
+                  "npm test > log 2>&1 && tail -4 log", "npm test # not | tail", "npm test -- -t \"it's | ok\"", "set -euo pipefail\nnpm test 2>&1 | tee log"):
+            self.assertEqual(self.verdict(edit("a.py"), shell(c, self.OK)), "current", c)
+            self.assertNotEqual(self.verdict(edit("a.py"), shell(c, self.OK, error=True)), "current", c)
+
+    def test_a_printed_exit_code(self):
+        for c, said in (('npm test; echo "exit code: $?"', "exit code: "), ("npm test\necho $?", ""), ("npm test > log; echo EXIT $?; tail -2 log", "EXIT "), ("(cd a && npm test); echo rc=$?; ls nosuch", "rc="),
+                        ("cd a && npm test | tail -5; echo rc=${PIPESTATUS[0]}", "rc="), ('npm test; Write-Output "rc=$LASTEXITCODE"', "rc="), ("npm test && npm run lint; echo rc=$?", "rc=")):
+            self.assertEqual(self.verdict(shell(c, f"{self.OK}\n{said}0")), "current", c)
+            for status, want in (("1", "with exit code 1,"), ("124", "with exit code 124,"), ("", "exactly once"), ("0\n" + said + "1", "exactly once"), ("1" * 5000, "exactly once")):
+                self.hides(want, c, out=f"{self.OK}\n{said}{status}")
+        self.hides("not certain", "npm ci | npm test; echo rc=${PIPESTATUS[0]}", "(npm test | tail -1); echo rc=${PIPESTATUS[0]}", "npm test; ls | wc -l; echo rc=${PIPESTATUS[0]}",
+                   "for p in a b; do (cd $p && npm test); echo rc=$?; done", "npm test; ls; echo rc=$?", "npm test > a; echo rc=$?; npm run test:e2e; echo rc=$?", out=self.OK + "\nrc=0")
+
+    def test_failed_needs_a_failed_test_in_the_output(self):
+        lint = "/a/b.ts\n  3:7  error  'x' is assigned  no-unused-vars\n\n\u2716 3 problems (2 errors, 1 warning)"
+        for code, c, out in ((124, "timeout 60 pytest", "tests/test_a.py ......."), (143, "npm test", f"Command timed out after 2m 0s\n{self.OK}\nJest did not exit"),
+                             (137, "npm test", "a.py ....\n[Request interrupted by user for tool use]"), (127, "pytest -q", "bash: line 1: pytest: command not found"),
+                             (1, "npm test", '> shop@1.0.0 test\n\n"Error: no test specified"'), (1, "npm run lint && npm test", lint), (1, "set -e\nnpm run lint\nnpm test", lint),
+                             (2, "npm test && npm run build && npm run test:e2e", self.OK + "\nwebpack 5.90.0 compiled with 2 errors in 300 ms"), (1, "npm test && ./up.sh", self.OK + "\nsent 3 files, 1 failed, will retry"),
+                             (1, "pyright && pytest", "2 errors, 0 warnings, 0 informations"), (1, "cmake --build b && ctest", "FAILED: a.dir/a.cpp.o \nninja: build stopped"),
+                             (3, "pytest", "Fatal Python error: Aborted\n1 deselected"), (1, "npx jest --coverage", "Jest: coverage threshold for lines (80%) not met: 71%\n" + self.OK)):
+            self.hides(f"exit code {code}, and this script finds no failed test named", c, out=f"Exit code {code}\n{out}", error=True)
+
+    def test_a_failed_test_or_run_is_named(self):
+        for c, out in (("pytest -k x", "1 failed, 12 deselected in 0.1s"), ("npx vitest -t x", " Tests  1 failed | 10 skipped (11)"), ("npm run lint && npm test", "Tests: 2 failed, 2 total"),
+                       ("cargo test x", "test result: FAILED. 0 passed; 1 failed; 0 ignored; 12 filtered out"), ("dotnet test", "Failed!  - Failed:     3, Passed:     0, Skipped:     0"),
+                       ("go test ./...", "?   \tex.com/a\t[no test files]\n--- FAIL: TestB (0.00s)\nFAIL\tex.com/b\t0.1s"), ("npx mocha", "  5 passing (9ms)\r\n  1 failing\r\n"),
+                       ("cargo test", "running 0 tests\n\nrunning 3 tests\nerror: test failed, to rerun pass `--test tree`"), ("cargo test", "error: could not compile `b` (lib test) due to 1 previous error"),
+                       ("dotnet test", "No test is available in A.dll\nThe active test run was aborted. Reason: Test host process crashed"), ("rspec", "0 examples, 0 failures, 1 error occurred outside of examples"),
+                       ("mvn test", "[INFO] No tests to run.\n[ERROR] The forked VM terminated without properly saying goodbye.")):
+            self.assertEqual(self.verdict(shell(c, out, error=True)), "failed", c)
+
+    def test_a_failure_named_beside_exit_code_zero(self):
+        for out in ("2 failed, 3 ok\n" + self.OK, "Test Suites: 1 failed, 1 passed, 2 total\nTests: 4 passed, 4 total", "  5 passing (9ms)\n  1 failing", "unit\nPassed: 3\nFailed: 2\n\nweb\nPassed: 3"):
+            self.hides("names a failure", "npm test", out=out)  # "test": "jest || true" in package.json, or a log line that looks like it
+        self.hides("no count", "npm test", out="> shop@1.0.0 test\n> node t.js\n\nall good")
+        self.assertEqual(self.verdict(shell("npm test", "    Sync finished: 1 failed, 4 ok\n" + self.OK)), "current")
 
     def test_every_test_skipped(self):
         ctest = "100% tests passed, 0 tests failed out of 2\n\nThe following tests did not run:\n\t  1 - a (Skipped)\n"
-        for c, out, want in (("mix test", "5 tests, 0 failures, 5 skipped", "none-ran"), ("mix test", "5 tests, 0 failures, 1 skipped", "current"),
+        for c, out, want in (("mix test", "5 tests, 0 failures, 5 skipped", "none-ran"), ("mix test", "5 tests, 0 failures, 5 excluded", "none-ran"), ("mix test", "5 tests, 0 failures, 1 skipped", "current"),
                              ("ctest", ctest + "\t  2 - b (Skipped)", "none-ran"), ("ctest", ctest, "current")):
             self.assertEqual(self.verdict(shell(c, out)), want, out)
 
     def test_rails_and_artisan(self):
         for c in ("bin/rails test", "bundle exec rails test:models", "php artisan test --parallel"):
-            self.assertEqual(self.verdict(shell("pytest", "3 passed"), shell(c, "x", error=True)), "failed", c)
+            self.assertEqual(self.verdict(shell("pytest", "3 passed"), shell(c, "1 failed", error=True)), "failed", c)
         self.assertEqual(self.verdict(shell("bin/rails test", "5 runs, 9 assertions, 0 failures, 0 errors, 0 skips")), "current")
 
     def test_an_edit_by_an_mcp_tool(self):
         for name, given, want in (("mcp__fs__edit_file", {"path": "a.py"}, "stale"), ("mcp__x_y__write_file", {"path": "a.py"}, "stale"),
                                   ("mcp__serena__replace_symbol_body", {"relative_path": "a.py"}, "stale"), ("mcp__fs__write_file", {"path": "N.md"}, "current"),
                                   ("mcp__fs__read_file", {"path": "a.py"}, "current"), ("mcp__fs__create_directory", {"path": "d"}, "current"),
-                                  ("mcp__mail__create_draft", {"to": "x"}, "current")):
+                                  ("mcp__mail__create_draft", {"to": "x"}, "current"), ("mcp__jetbrains__replace_text_in_file", {"pathInProject": "a.py"}, "stale")):
             self.assertEqual(self.verdict(shell("pytest", "3 passed"), (name, given, False, "done")), want, name)
 
     def test_visible_exit_code_beats_a_test_name(self):
@@ -348,21 +444,24 @@ class Stale(Base):
     def test_a_failing_runner_after_a_pass(self):
         for c in ("npx playwright test", "pnpm vitest run", "pnpm turbo run test", "npx nx run-many -t test", "Invoke-Pester", "coverage run -m pytest",
                   "npx cypress run", "pnpm --filter web test", "python manage.py test"):
-            self.assertEqual(self.verdict(shell("pytest", "3 passed"), shell(c, "x", error=True)), "failed", c)
+            self.assertEqual(self.verdict(shell("pytest", "3 passed"), shell(c, "1 failed", error=True)), "failed", c)
         self.assertEqual(self.verdict(shell("npx nx build a -t testing"), shell("pnpm install vitest")), "none")
+        self.assertEqual(self.verdict(shell("pytest", "3 passed"), shell("py -3.12 -m pytest -q", "1 failed, 2 passed", error=True)), "failed")
 
     def test_odd_ids(self):
         path = Path(self.tmp.name) / "o.jsonl"
         for odd in ([1], {"a": 1}):
-            rows = [{"message": {"content": [{"type": "tool_use", "id": odd, "name": "Bash", "input": {"command": "pytest"}}]}},
+            rows = [{"message": {"content": [{"type": "tool_use", "id": odd, "name": "Bash", "input": {"command": "pytest # \u2028"}}]}},
                     {"message": {"content": [{"type": "tool_result", "tool_use_id": odd, "content": "3 passed"}]}}]
-            path.write_text("\n".join(map(json.dumps, rows)), encoding="utf-8")
+            path.write_text("\n".join(json.dumps(r, ensure_ascii=False) for r in rows), encoding="utf-8")
             self.assertEqual(trust.stale(path)["verdict"], "current")
 
     def test_an_edit_the_shell_never_reached(self):
         sed, red, green = "sed -i s/a/b/ a.py", "1 failed, 2 passed", "3 passed"
-        for c, out, want in ((f"pytest && {sed}", red, "failed"), (f"pytest && echo ok &&\n {sed}", red, "failed"), (f"pytest ; {sed}", red, "stale"),
-                             (f"pytest | tail -1 && {sed}", red, "stale"), (f"pytest && {sed}", green, "stale"), (f"pytest || {sed}", green, "current"),
+        for c in (f"pytest && {sed}", f"pytest && echo ok &&\n {sed}"):
+            self.assertEqual(self.verdict(shell(c, red, error=True)), "failed", c)
+        for c, out, want in ((f"pytest ; {sed}", red, "stale"),
+                             (f"pytest | tail -1 && {sed}", red, "stale"), (f"pytest && {sed}", green, "stale"), (f"pytest || {sed}", green, "unknown"),
                              (f"pytest || {sed}", red, "stale"), (f"pytest && {sed}", "", "stale")):
             self.assertEqual(self.verdict(shell(c, out)), want, (c, out))
 
