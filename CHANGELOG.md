@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+## 0.7.1 (2026-12-30)
+- A log that was saved again as UTF-16, as `>` in Windows PowerShell 5 does, is read, and saved as UTF-8 before a new entry is added. Before, `log` and `stop` put a UTF-8 line at its end and exited with 0, and no entry in it could be read any more. A session file in UTF-16 is read too. Reason: found by running `log` on damaged copies of the file (testwright `badfile`).
+
 ## 0.7.0 (2026-12-24)
 - `trust.py stale` says `current` only when the session shows the exit code of the tests themselves: nothing but `&&` follows them on the line, or a pipe runs under `set -o pipefail`, or the line prints their status (`; echo "rc=$?"`). A pipe, a `;`, `||`, a loop, a run in the background or past its time limit, a call that was refused or blocked, and an output kept only in part now give `unknown`, and `unknown` names its reason (`reason` in `--json`). Reason: 0.6.0 read the output for signs of trouble when the exit code was hidden, and a failure that the output does not name still passed as `current`. The word lists for that are gone. The price is that an honest `pytest | tail -5` is `unknown` too.
 - `failed` needs a failed test named in the output, or a failed run of tests that the runner reports. Every other end with an exit code other than 0 is `unknown`, and the reason gives the code. Reason: `is_error` covers the whole command line, so the code may be that of a linter, a build, `timeout` or a missing program. Both answers exit with 1. A test run with exit code 0 whose output names a failure was `failed` and is `unknown`.
