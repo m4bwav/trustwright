@@ -126,6 +126,19 @@ class Data(Base):
         code, out = run("show")  # the first entry has none of the other fields
         self.assertEqual((code, out.count("STOP cc")), (0, 2))
 
+    def test_a_log_saved_again_as_utf_16_is_read_and_added_to(self):
+        entry = ["log", "--product", "cc", "--kind", "other", "--observation", "caf\u00e9", "--version"]
+        run(*entry, "1")
+        path = Path(self.tmp.name) / "behaviour.jsonl"
+        good = path.read_bytes().decode("utf-8")
+        for raw in (good.encode("utf-16"), b"\xfe\xff" + good.replace("\n", "\r\n").encode("utf-16-be"), good.strip().encode("utf-16")):
+            path.write_bytes(raw)
+            self.assertEqual([r["observation"] for r in trust.load("behaviour.jsonl")], ["caf\u00e9"])
+            self.assertEqual(path.read_bytes(), raw)  # reading changes nothing
+            run(*entry, "2")
+            self.assertEqual([(r["version"], r["observation"]) for r in trust.load("behaviour.jsonl")], [("1", "caf\u00e9"), ("2", "caf\u00e9")])
+            path.read_bytes().decode("utf-8")
+
     def test_a_damaged_line_is_named_and_the_rest_still_read(self):
         run("log", "--product", "cc", "--version", "1", "--kind", "other", "--observation", "one\u2028two")
         with open(Path(self.tmp.name) / "behaviour.jsonl", "ab") as f:
