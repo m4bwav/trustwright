@@ -64,7 +64,12 @@ def home():
 
 def append(name, rec):
     line = (json.dumps(rec, ensure_ascii=False) + "\n").encode("utf-8", "replace")
-    with open(home() / name, "a+b") as f:
+    path = home() / name
+    if path.exists() and sessions.is_utf16(path):  # a UTF-8 line at its end could not be read back
+        new = path.with_name(name + ".tmp")
+        new.write_bytes(path.read_bytes().decode("utf-16").encode("utf-8"))
+        os.replace(new, path)
+    with open(path, "a+b") as f:
         if f.seek(0, 2):  # a file edited by hand may end without a line feed
             f.seek(-1, 2)
             line = line if f.read(1) == b"\n" else b"\n" + line

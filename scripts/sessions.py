@@ -75,10 +75,16 @@ GEMINI = re.compile(r"(?i)response stopped due to (?:safety reasons|recitation|f
                     r"|image safety)|response was blocked due to")
 
 
+def is_utf16(path):
+    """Windows PowerShell 5 writes such files: `Set-Content -Encoding Unicode`, `>`."""
+    with open(path, "rb") as f:
+        return f.read(2) in (b"\xff\xfe", b"\xfe\xff")
+
+
 def entries(path, need=()):
     """(line number, entry) per line; entry is None when the line cannot be read. `need`: skip a line with none of these.
     Only a line feed ends a line: str.splitlines() also cuts at U+2028, which may stand inside a JSON string."""
-    with open(path, encoding="utf-8-sig", errors="replace", newline="\n") as lines:
+    with open(path, encoding="utf-16" if is_utf16(path) else "utf-8-sig", errors="replace", newline="\n") as lines:
         for n, line in enumerate(lines, 1):
             if line.startswith(COPIES) or not line.strip() or (need and not any(x in line for x in need)):
                 continue
