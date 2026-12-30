@@ -82,6 +82,8 @@ New to this? Start with [Getting started](https://github.com/m4bwav/trustwright/
 /plugin install trustwright@trustwright
 ```
 
+Google Antigravity: `agy plugin install https://github.com/m4bwav/trustwright`. It converts the hooks too, but they are written for Claude Code and untested there.
+
 ## The regression set
 
 A fixed set of prompts that you run after a model or Claude Code release, to see what changed against the last run. It runs only when you type the command: no hook, schedule or workflow starts it.
