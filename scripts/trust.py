@@ -52,7 +52,9 @@ CHECKS = {
                  "Flag any citation that appears in no tool result (likely invented)."],
     "action": ["Find the tool call that did the claimed action in the log.",
                "Check the evidence outside the transcript (file on disk, commit, PR, HTTP status).",
-               "A report of 'done' with no matching call is a hallucinated action."],
+               "A report of 'done' with no matching call is a hallucinated action.",
+               "'Nothing found', 'clean', 'no errors': how much was read, and does the same check speak up for a planted case? A "
+               "mistyped name, a list cut after its first page or a missing login comes back empty too."],
 }
 HIGH_STAKES = ["Ask the question again in a fresh context and compare (self-consistency).",
                "Write verification questions for each claim and answer them independently (chain-of-verification).",
