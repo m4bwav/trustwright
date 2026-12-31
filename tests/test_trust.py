@@ -504,6 +504,7 @@ class Check(Base):
         self.assertIn("## code", out)
         self.assertIn("read the removed lines", out)  # a fix that drops the guard is green too
         self.assertIn("compare old and new over many inputs", out)
+        self.assertIn("does the same check speak up for a planted case", run("check", "--type", "action")[1])
         self.assertIn("## citation", out)
         self.assertIn("chain-of-verification", out)
 

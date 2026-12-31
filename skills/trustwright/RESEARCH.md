@@ -56,6 +56,12 @@ Testing (does the check find what it should):
 
 Newest first.
 
+### R-20261231-2 · 2026-12-31 · Practice: "nothing found" from a check that read nothing
+- Curtis, *Cybersecurity and AI Auditing*, ch. 7 and 9: a check that cannot see everything must answer unknown, and one that was never seen to fail shows only that it can say green.
+- Seen the same day in a security script of the same owner: an audit of a mistyped account printed nothing and ended with exit code 0, an account with 145 repositories was read up to the 100th without a word, and a clone of depth 1 with a planted key in its older history read as 0 findings.
+- Now a line of `check --type action`. No run of an agent with and without the line was made.
+- Track: practice. Magnitude: 0.1
+
 ### R-20261231-1 · 2026-12-31 · Practice: what a green result after an agent's change does not show
 - Roth, *Claude Code for Infrastructure*, ch. 3: told to make an error go away, an agent can drop the safeguard that raised it, and the result looks clean. Told as an example, without a source or a count.
 - Berton, *Claude Code Projects*, ch. 8: a recorded refactor passed its eight tests while 162 of 576 recorded input combinations gave another result. One run.
