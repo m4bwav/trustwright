@@ -35,7 +35,10 @@ CHECKS = {
     "code": ["Run it, or run its tests; 'should work' is not a result.",
              "The tests ran after the last edit: `trust.py stale <session.jsonl>`.",
              "Check every API, flag and package named exists in the installed version.",
-             "Diff what changed against what the answer says changed.",
+             "Diff what changed against what the answer says changed. After a fix read the removed lines too: an error also goes "
+             "away when the guard, limit or confirmation that raised it does.",
+             "A change that should alter nothing: compare old and new over many inputs, odd ones included. Passing tests cover "
+             "only the cases somebody thought of.",
              "Read the result line itself (passed, failed, skipped) and the diff of the tests: a check that was weakened or "
              "deleted passes too."],
     "numbers": ["Recompute each number from its inputs with a script.",
