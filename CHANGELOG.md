@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+## 0.7.2 (2026-12-31)
+- `trust.py check --type code` asks for two things more: after a fix, the removed lines (an error also goes away when the guard, limit or confirmation that raised it does), and for a change that should alter nothing, old against new over many inputs. Before, the list looked for weakened tests only, not for a safeguard dropped from the code itself. Reason: Roth, Claude Code for Infrastructure (ch. 3), and Berton, Claude Code Projects (ch. 8: a refactor passed all its tests while 162 of 576 recorded cases changed). Book rules, unverified: no run with and without the two lines was made.
+
 ## 0.7.1 (2026-12-30)
 - A log that was saved again as UTF-16, as `>` in Windows PowerShell 5 does, is read, and saved as UTF-8 before a new entry is added. Before, `log` and `stop` put a UTF-8 line at its end and exited with 0, and no entry in it could be read any more. A session file in UTF-16 is read too. Reason: found by running `log` on damaged copies of the file (testwright `badfile`).
 
