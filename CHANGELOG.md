@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+## 0.7.3 (2026-12-31)
+- `trust.py check --type action` asks about a result that says nothing was found: how much was read, and does the same check speak up for a planted case. Before, no list mentioned it. Reason: Curtis, Cybersecurity and AI Auditing (ch. 7 and 9), and three such results from one of the owner's own scripts on the same day (R-20261231-2).
+
 ## 0.7.2 (2026-12-31)
 - `trust.py check --type code` asks for two things more: after a fix, the removed lines (an error also goes away when the guard, limit or confirmation that raised it does), and for a change that should alter nothing, old against new over many inputs. Before, the list looked for weakened tests only, not for a safeguard dropped from the code itself. Reason: Roth, Claude Code for Infrastructure (ch. 3), and Berton, Claude Code Projects (ch. 8: a refactor passed all its tests while 162 of 576 recorded cases changed). Book rules, unverified: no run with and without the two lines was made.
 
