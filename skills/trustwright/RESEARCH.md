@@ -56,6 +56,13 @@ Testing (does the check find what it should):
 
 Newest first.
 
+### R-20261231-1 · 2026-12-31 · Practice: what a green result after an agent's change does not show
+- Roth, *Claude Code for Infrastructure*, ch. 3: told to make an error go away, an agent can drop the safeguard that raised it, and the result looks clean. Told as an example, without a source or a count.
+- Berton, *Claude Code Projects*, ch. 8: a recorded refactor passed its eight tests while 162 of 576 recorded input combinations gave another result. One run.
+- Both are now lines of `check --type code`. Book rules, unverified.
+- Not taken over: a quota of findings for a review (Berton, ch. 5), which invites invented ones. A tool call written as plain text (Rayón, *Advanced Claude Code*, ch. 7): none in 92,944 assistant messages of one machine's transcripts.
+- Track: practice. Magnitude: 0.1
+
 ### R-20261222-9 · 2026-12-22 · The media page: US terms and what Claude can take in
 - Track: subject
 - Summary: On 1 January 2027 works from 1931 and sound recordings from 1926 enter the US public domain; the page now gives the rule per year of publication and no longer one year's dates. Current Claude models take text and images, no audio. Anthropic's vision page says that Claude cannot be used to name people in images and refuses to. Google's page on audio input could not be read, so nothing is said about Gemini.
